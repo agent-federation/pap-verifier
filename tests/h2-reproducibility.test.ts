@@ -123,7 +123,8 @@ test("a differing npm tarball is NOT_REPRODUCIBLE even when dist/ matches", () =
 test("a tarball missing from either run is NOT_REPRODUCIBLE", () => {
   const files = { "cli.js": "aa" };
   assert.equal(
-    compare(run("run-a", files, undefined, undefined), run("run-b", files), PINNED).label,
+    compare({ ...run("run-a", files), tarballSha256: undefined }, run("run-b", files), PINNED)
+      .label,
     "NOT_REPRODUCIBLE",
   );
 });
