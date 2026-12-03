@@ -11,7 +11,7 @@
   },
   "description": "Independent verifier for Portable Assurance Package (PAP) v0.1 — verifies a package offline against the RFC §4–§12 contract, with no producer, service or network dependency",
   "bin": {
-    "pap": "bin/pap"
+    "pap": "dist/node-entry.js"
   },
   "scripts": {
     "pap": "bun src/cli.ts",
@@ -23,12 +23,23 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome format --write .",
-    "format:check": "biome format ."
+    "format:check": "biome format .",
+    "prepack": "bun run build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
     "@types/node": "^22.7.5",
     "ajv": "^8.17.1",
     "typescript": "^5.6.3"
+  },
+  "files": [
+    "dist/",
+    "schemas/",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    "./package.json": "./package.json",
+    "./schemas/*": "./schemas/*"
   }
 }

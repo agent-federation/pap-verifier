@@ -86,6 +86,9 @@ Run one suite while iterating: `bun test tests/conformance.test.ts`.
 - `tests/implementation-digest.test.ts` — the digest is the digest of the
   artifact (on a copy, never mutating `dist/`), a changed byte changes it, the
   derivation matches RFC §5, and it feeds `checkerIdentity`.
+- `tests/package-install.test.ts` — `npm pack`, install into a fresh prefix, run
+  the installed `pap` from outside the checkout under Node: the `files`
+  allowlist, the `bin` target and the `exports` surface, end to end.
 - `schemas/` — the normative Appendix C/B/A JSON Schemas for the report,
   inspection, explanation, manifest, claim files and trust policy.
 - `fixtures/pap-v0.1/` — the RFC §12 conformance corpus: `base/` (the Appendix F
@@ -209,15 +212,28 @@ moves the contract.
 **Do not publish.** No npm publish, no GitHub release and no `pap-vX.Y.Z` tag is
 authorized from this repository yet.
 
-Because no release exists, `package.json` is deliberately **not** release-shaped yet: it is
-`private: true` and has no `repository`, `exports` or `files`. The release pull request
-([#2](https://github.com/agent-federation/pap-verifier/issues/2)) adds all four together with the
-`dist/` build, the Node shebang and the `files` allowlist (`dist/`, `schemas/`, `README.md`,
-`LICENSE`) — do not add them piecemeal, and do not flip `private` before that PR. ODR-PAP-010 authorizes the split (§3 item 1)
-and the T2 build model (§3 item 2), but the first public release is a **maintainer
-action** (§3, last paragraph; §4). The release channel is npm
-(`@agent-federation/pap-verifier`) plus GitHub Releases with `pap-vX.Y.Z` tags and
-published SHA-256 checksums (§2.1, §2.5).
+`package.json` now has its **release shape** — the `files` allowlist (`dist/`,
+`schemas/`, `README.md`, `LICENSE`), an `exports` map and a `bin` pointing at the
+built `dist/node-entry.js` — but it is still **`private: true`**. That flag is
+what stops an accidental `npm publish`, and it comes off only when the release is
+actually authorized (checksums and offline instructions [#2](https://github.com/agent-federation/pap-verifier/issues/2)
+scope item 5 must land first). `npm pack` works under `private: true`, so the
+tarball path is testable without publishing:
+
+- `bin` points at the artifact, not `bin/pap`: the dev entry point is TypeScript
+  under Bun, and an installed package has no Bun.
+- `prepack` runs the build. `dist/` is not tracked, so without it a tarball
+  packed from a clean clone would contain no verifier at all.
+- `exports` declares **no library surface**: `./dist/node-entry.js` runs the CLI
+  on load, so a `.` export would make `import "@agent-federation/pap-verifier"`
+  print usage and exit 64. The schemas are reachable as release inputs;
+  `dist/` internals are not importable.
+- `tests/package-install.test.ts` is the proof: it packs, installs into a fresh
+  prefix and runs the installed `pap` from outside the checkout, under Node only.
+
+The first public release remains a **maintainer action** (ODR-PAP-010 §3, §5),
+publishing to npm (`@agent-federation/pap-verifier`) and a `pap-vX.Y.Z` GitHub
+Release with SHA-256 checksums (§2.1, §2.5).
 
 ## What not to do
 
