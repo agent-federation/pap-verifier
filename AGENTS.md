@@ -44,11 +44,12 @@ bun run build                   # compile src/ to dist/, derive implementationDi
 node dist/node-entry.js --version   # the release entry point (Node)
 bun run digest                  # step 1 alone: hash dist/ into src/version.build.ts (leaves it baked)
 bun run digest:verify           # step 2 alone: re-derive and fail unless the artifact matches
+bun run h2                      # H2: build twice in fresh trees, compare bytes (also in CI)
 ```
 
 CI (`.github/workflows/ci.yml`, job `check`) runs, in this order:
 `bun install --frozen-lockfile`, `bun run audit`, `bun run typecheck`,
-`bun run lint`, `bun run format:check`, `bun run build`, then
+`bun run lint`, `bun run format:check`, `bun run build`, `bun run h2`, then
 `bun test tests/package-smoke.test.ts`, then `bun run test`. All must be green
 before a pull request can land.
 
@@ -267,10 +268,36 @@ is now a CI gate rather than something recorded once by hand.
 The tarball's SHA-256 is what a user pins and checks offline (RFC §9.1.1). The
 `implementationDigest` recorded in the notes answers a different question — which
 checker implementation ran — and the two are never compared. The tarball packs
-identically from the same tree (verified: three passes, one SHA-256), but
-cross-environment reproducibility is **not** yet evidenced, so the checksum pins
-that file, not a rebuild of it. A signature is optional in v0.1 (RFC §9.1.1,
+identically from the same tree, and H2 same-environment reproducibility is
+evidenced by `bun run h2` in CI (two fresh trees, one SHA-256). Cross-platform and
+cross-version determinism are **not** evidenced; H2 cannot show them, so the
+checksum pins that file on the platform it was built on. A signature is optional in v0.1 (RFC §9.1.1,
 §14.1) and is not produced.
+
+### H2 reproducibility
+
+`bun run h2` answers the reproducibility question the release needs: H2 is
+**same-environment** reproducibility — a second fresh environment, the same pins,
+equivalent output (`contract-builder` `core-000-self-build-poc.md`). It reports one
+of that document's labels and exits non-zero on anything but
+`REPRODUCIBLE_BYTE_IDENTICAL`:
+
+```
+REPRODUCIBLE_BYTE_IDENTICAL   same pins, same bytes, same implementationDigest
+REPRODUCIBLE_NORMALIZED       only a difference covered by a pre-declared normalization
+NOT_REPRODUCIBLE              anything else — never softened
+INCONCLUSIVE                  a pin is missing (commit, bun, node, bun.lock)
+```
+
+It copies the tree twice into fresh temporary directories, runs the full
+two-pass build in each, hashes every emitted module and compares. **No
+normalization is declared**: the build emits deterministic bytes, and declaring
+one after seeing a difference is the failure H2 exists to catch. `bun run h2
+--json` prints the evidence record (pins, per-module hashes, differences).
+
+H2 does **not** show cross-platform or cross-version determinism, and the output
+says so. CI runs it on every pull request, so a build that starts depending on its
+environment fails there rather than at release.
 
 `tests/release.test.ts` proves the loop: it writes the evidence, checks the file
 with the documented `sha256sum -c`, and confirms both `sha256sum` and

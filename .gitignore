@@ -11,3 +11,7 @@ release/
 
 # Local agent worktrees.
 .agents/
+
+# Bun's install cache, created by a `bun install` inside the tree. It is
+# machine-local and large (megabytes of test-runner data), so it never ships.
+.bun/

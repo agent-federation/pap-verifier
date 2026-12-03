@@ -1,0 +1,145 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+import { compare, readPins } from "../scripts/h2-reproducibility.js";
+import type { H2Label, Pins, RunResult } from "../scripts/h2-reproducibility.js";
+import { root } from "./support.js";
+import { cleanupTempDirs } from "./temp.js";
+
+after(cleanupTempDirs);
+
+/**
+ * H2 same-environment reproducibility (issue #2 item 4).
+ *
+ * H2 asks whether a *second fresh environment*, under the same pins, produces
+ * the same bytes (contract-builder `core-000-self-build-poc.md`). It does not
+ * ask about cross-platform determinism, so the evidence is: two fresh trees, one
+ * build each, every emitted module hashed and compared, no normalization.
+ *
+ * The comparison is unit-tested because the end-to-end run is slow and because a
+ * comparison that only ever sees equal inputs is worthless: it has to be shown
+ * to say NOT_REPRODUCIBLE when the bytes differ.
+ */
+
+const PINNED: Pins = {
+  commit: "0".repeat(40),
+  bun: "1.4.2",
+  node: "v22.19.0",
+  lockfileSha256: "a".repeat(64),
+  os: "linux",
+  arch: "x64",
+  unpinned: [],
+};
+
+const run = (
+  environment: string,
+  dist: Record<string, string>,
+  digest = "sha256:" + "1".repeat(64),
+): RunResult => ({
+  environment,
+  buildExitCode: 0,
+  dist,
+  implementationDigest: digest,
+});
+
+function label(first: RunResult, second: RunResult, pins = PINNED): H2Label {
+  return compare(first, second, pins).label;
+}
+
+test("identical bytes under the same pins are REPRODUCIBLE_BYTE_IDENTICAL", () => {
+  const files = { "cli.js": "aa", "text.js": "bb" };
+  assert.equal(label(run("run-a", files), run("run-b", files)), "REPRODUCIBLE_BYTE_IDENTICAL");
+});
+
+test("a single differing byte is NOT_REPRODUCIBLE, not a softer label", () => {
+  const { label: verdict, differences } = compare(
+    run("run-a", { "cli.js": "aa", "text.js": "bb" }),
+    run("run-b", { "cli.js": "aa", "text.js": "bc" }),
+    PINNED,
+  );
+  assert.equal(verdict, "NOT_REPRODUCIBLE");
+  assert.deepEqual(differences, ["text.js: bb != bc"]);
+});
+
+test("a module present in only one run is NOT_REPRODUCIBLE", () => {
+  assert.equal(
+    label(run("run-a", { "cli.js": "aa" }), run("run-b", { "cli.js": "aa", "extra.js": "cc" })),
+    "NOT_REPRODUCIBLE",
+  );
+  assert.equal(
+    label(run("run-a", { "cli.js": "aa", "gone.js": "dd" }), run("run-b", { "cli.js": "aa" })),
+    "NOT_REPRODUCIBLE",
+  );
+});
+
+test("different implementationDigest is NOT_REPRODUCIBLE even with identical modules", () => {
+  const files = { "cli.js": "aa" };
+  assert.equal(
+    label(
+      run("run-a", files, "sha256:" + "1".repeat(64)),
+      run("run-b", files, "sha256:" + "2".repeat(64)),
+    ),
+    "NOT_REPRODUCIBLE",
+  );
+});
+
+test("a failed build is never a reproducibility label", () => {
+  const failed: RunResult = { ...run("run-b", { "cli.js": "aa" }), buildExitCode: 1 };
+  assert.equal(label(run("run-a", { "cli.js": "aa" }), failed), "NOT_REPRODUCIBLE");
+});
+
+test("a missing pin makes the result INCONCLUSIVE, not reproducible", () => {
+  // The H2 definition: "A missing pin makes the run INCONCLUSIVE." An unpinned
+  // comparison that happens to match proves nothing about the declared inputs.
+  const unpinned: Pins = { ...PINNED, unpinned: ["git commit"] };
+  const files = { "cli.js": "aa" };
+  assert.equal(label(run("run-a", files), run("run-b", files), unpinned), "INCONCLUSIVE");
+});
+
+test("no normalization is declared: a difference is never explained away", () => {
+  // `REPRODUCIBLE_NORMALIZED` requires a *pre-declared* normalization. None is
+  // declared, so CRLF-vs-LF and a differing trailing newline must both be
+  // NOT_REPRODUCIBLE rather than silently tolerated.
+  assert.equal(
+    label(run("run-a", { "a.js": "x\r\n" }), run("run-b", { "a.js": "x\n" })),
+    "NOT_REPRODUCIBLE",
+  );
+  assert.equal(
+    label(run("run-a", { "a.js": "x\n" }), run("run-b", { "a.js": "x" })),
+    "NOT_REPRODUCIBLE",
+  );
+});
+
+test("the pins this repository reports are complete", () => {
+  const pins = readPins();
+  assert.deepEqual(pins.unpinned, [], "a pinned run needs commit, bun, node and bun.lock");
+  assert.match(pins.commit, /^[0-9a-f]{40}$/);
+  assert.match(pins.bun, /^\d+\.\d+\.\d+/);
+  assert.match(pins.node, /^v\d+\./);
+  assert.match(pins.lockfileSha256, /^[0-9a-f]{64}$/);
+});
+
+test("the end-to-end run reports REPRODUCIBLE_BYTE_IDENTICAL for this tree", {
+  timeout: 600_000,
+}, () => {
+  // The slow half: two fresh trees, two builds. It is the evidence, so it runs.
+  const result = spawnSync("bun", [path.join(root, "scripts", "h2-reproducibility.ts"), "--json"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "", HOME: root },
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const record = JSON.parse(result.stdout) as {
+    label: string;
+    normalization: null;
+    differences: string[];
+    runs: { dist: Record<string, string>; implementationDigest: string }[];
+  };
+  assert.equal(record.label, "REPRODUCIBLE_BYTE_IDENTICAL", record.differences.join("; "));
+  assert.equal(record.normalization, null, "no normalization may be declared after the fact");
+  const [first, second] = record.runs;
+  assert.ok(Object.keys(first!.dist).length > 20, "the comparison covers the whole artifact");
+  assert.deepEqual(first!.dist, second!.dist);
+  assert.equal(first!.implementationDigest, second!.implementationDigest);
+});
