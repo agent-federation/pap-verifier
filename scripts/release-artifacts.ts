@@ -1,0 +1,211 @@
+#!/usr/bin/env bun
+/**
+ * The release evidence for one version (issue #2 scope item 5; RFC §9.1
+ * requirement 1: each release publishes a pinned artifact, a published SHA-256
+ * checksum and instructions that verify it).
+ *
+ * `npm pack` once, then write two files next to each other:
+ *
+ *   release/SHA256SUMS                the tarball's SHA-256, in `sha256sum -c` format
+ *   release/RELEASE-NOTES.md          what it is, what it does not claim, how to check it offline
+ *
+ * `release/` is a build output and is not committed. It is deliberately not
+ * `dist/release/`: `dist/` belongs to `tsc`, and `prepack` replaces it wholesale,
+ * so writing release files inside it means a concurrent test run has its
+ * artifact deleted underneath it.
+ *
+ * The tarball's SHA-256 is the published pin a user checks offline. The
+ * `implementationDigest` printed here is a different value for a different
+ * question — which checker implementation ran — and is recorded in the notes so a
+ * report can be traced back to a file, not so the two are compared.
+ *
+ * Run with `--check` to verify a checksum from a published release instead of
+ * writing one: it re-packs nothing and verifies the file it is pointed at.
+ */
+
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+const manifest = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+  name: string;
+  version: string;
+  private?: boolean;
+  bin?: Record<string, string>;
+};
+const outDir = path.join(repoRoot, "release");
+const tag = `pap-v${manifest.version}`;
+
+function fail(message: string): never {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}
+
+function sha256(file: string): string {
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+const mode = process.argv[2] ?? "--write";
+
+if (mode === "--verify") {
+  // Offline verification of a published release. `sha256sum -c` is the POSIX
+  // form the notes tell a user to run; this path exists so the repository can
+  // check the same thing in CI without depending on where the file sits.
+  const tarball = process.argv[3];
+  const sumsFile = process.argv[4] ?? path.join(outDir, "SHA256SUMS");
+  if (tarball === undefined) {
+    process.stderr.write(
+      "usage: bun scripts/release-artifacts.ts --verify <tarball> [SHA256SUMS]\n",
+    );
+    process.exit(64);
+  }
+  if (!existsSync(tarball)) fail(`pap release: no such file: ${tarball}`);
+  if (!existsSync(sumsFile)) fail(`pap release: no checksum file: ${sumsFile}`);
+  const entry = readFileSync(sumsFile, "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"))
+    .map((line) => {
+      const [sum, name] = line.split(/\s+\*?/);
+      return { sum: sum!, name: name ?? "" };
+    })
+    .find((candidate) => candidate.name === path.basename(tarball));
+  if (entry === undefined) {
+    fail(`pap release: ${path.basename(sumsFile)} has no entry for ${path.basename(tarball)}`);
+  }
+  const actual = sha256(tarball);
+  if (actual !== entry.sum) {
+    fail(
+      [
+        "pap release: checksum mismatch",
+        `  published: ${entry.sum}`,
+        `  computed:  ${actual}`,
+        "  the file is not the artifact this release published; do not install it",
+      ].join("\n"),
+    );
+  }
+  process.stdout.write(`pap release: ${path.basename(tarball)} matches ${entry.sum}\n`);
+  process.exit(0);
+}
+
+if (manifest.private === true) {
+  fail(
+    [
+      "pap release: package.json is still private",
+      "  a release is a maintainer action (ODR-PAP-010 §3); flip `private` in the release",
+      "  pull request, not here",
+    ].join("\n"),
+  );
+}
+
+// `npm pack` runs `prepack`, which builds and derives the implementation digest,
+// so the tarball is packed from the artifact it describes. Its JSON goes to
+// stdout; the build's progress goes to stderr (see `prepack` in package.json).
+//
+// Nothing may be created under `dist/` before packing: `prepack` replaces that
+// directory wholesale. The output directory is written after the pack returns.
+const staging = path.join(repoRoot, "node_modules", ".cache", "pap-release");
+rmSync(staging, { recursive: true, force: true });
+mkdirSync(staging, { recursive: true });
+const packed = execFileSync("npm", ["pack", "--pack-destination", staging, "--json"], {
+  cwd: repoRoot,
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "inherit"],
+});
+const [info] = JSON.parse(packed) as { filename: string; entryCount: number; size: number }[];
+if (info === undefined) fail("pap release: npm pack reported no artifact");
+
+const staged = path.join(staging, info.filename);
+const digest = sha256(staged);
+rmSync(outDir, { recursive: true, force: true });
+mkdirSync(outDir, { recursive: true });
+// The checksum names a file the release publishes, so the file goes out beside
+// it. Staging exists only because `pack-destination` cannot be a directory the
+// prepack build replaces.
+renameSync(staged, path.join(outDir, info.filename));
+rmSync(staging, { recursive: true, force: true });
+writeFileSync(path.join(outDir, "SHA256SUMS"), `${digest}  ${info.filename}\n`, "utf8");
+
+// The artifact's own value, read from the file, not from a build log: if the
+// tarball is what shipped, this is what a report will say.
+const artifactDir = path.join(repoRoot, "dist");
+const emitted = readFileSync(path.join(artifactDir, "version.build.js"), "utf8");
+const implementationDigest = [...emitted.matchAll(/"([0-9a-z]+:[0-9a-f]*|[0-9a-f]+)"/g)]
+  .map((part) => part[1]!)
+  .join("");
+
+writeFileSync(
+  path.join(outDir, "RELEASE-NOTES.md"),
+  `# ${tag}
+
+Independent verifier for Portable Assurance Package (PAP) v0.1.
+
+| Field | Value |
+|---|---|
+| Artifact | \`${info.filename}\` |
+| SHA-256 | \`${digest}\` |
+| Size | ${info.size} bytes packed, ${info.entryCount} files |
+| \`implementationDigest\` | \`${implementationDigest}\` |
+
+## What this artifact is
+
+The verifier as compiled JavaScript, plus the normative schemas as release
+inputs (ODR-PAP-007 §6.4). It imports only \`node:\` built-ins and its own
+modules: no producer, no network, no code from the package under verification
+it executes. It needs Node ${JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")).engines?.node ?? ">=20"} and nothing else — neither Bun nor any
+runtime dependency.
+
+## Verify the download offline
+
+The checksum below was computed from the file that was published. Check it
+before installing, with no network involved:
+
+\`\`\`bash
+curl -LO <release-url>/${info.filename}
+curl -LO <release-url>/SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+\`\`\`
+
+Expected output is \`${info.filename}: OK\`. If it says \`FAILED\`, the file is not
+the artifact this release published; do not install it.
+
+## Install offline
+
+From a machine that already has the tarball and Node:
+
+\`\`\`bash
+npm install --global ./${info.filename}
+pap --version
+\`\`\`
+
+The last line prints the version and the \`implementationDigest\` above. Both must
+match this file.
+
+Neither step fetches anything: the tarball carries the whole verifier and the
+schemas. Updating it later through the operator's package channel is outside
+this contract (RFC §9.1.4).
+
+## What this does not claim
+
+- **No signature.** RFC §9.1.1 encourages one and defers key management
+  (RFC §14.1); v0.1's verification mechanism is the published checksum.
+- **Not reproducible across machines.** The build is a fixed point of itself and
+  packs identically from the same tree, but cross-environment reproducibility is
+  not yet evidenced. The checksum pins *this* file.
+- **No correctness claim about packages.** The verifier makes a package's
+  claims inspectable and bounds what was checked; it does not turn claims into
+  truth (RFC §7.4).
+`,
+  "utf8",
+);
+
+process.stdout.write(
+  `pap release: ${tag}\n` +
+    `  ${info.filename}\n` +
+    `  sha256 ${digest}\n` +
+    `  implementationDigest ${implementationDigest}\n` +
+    `  ${outDir}\n`,
+);

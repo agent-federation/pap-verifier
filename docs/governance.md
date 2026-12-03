@@ -53,7 +53,22 @@ Code Owner review, because the only Code Owner is the human maintainer.
 
 ## Releases
 
-No release is authorized from this repository yet. ODR-PAP-010 authorizes the
-split and the T2 build work; the first public release is a maintainer action
-(ODR-PAP-010 §3 and §5), and it publishes `@agent-federation/pap-verifier` to npm
-and a `pap-vX.Y.Z` GitHub Release with SHA-256 checksums.
+No release has been published. The first public release is a **maintainer
+action** (ODR-PAP-010 §3, §5): the maintainer runs `npm publish`, creates the
+`pap-vX.Y.Z` tag and the GitHub Release, and publishes the checksum with it. The
+agent prepares and verifies the evidence and never publishes, tags or opens a
+release.
+
+The release evidence is produced by `bun run release:artifacts`:
+`release/` holds the npm tarball, a `SHA256SUMS` file in `sha256sum -c`
+format, and `RELEASE-NOTES.md` with the pinned checksum, the artifact's
+`implementationDigest`, and the offline install and verify instructions RFC
+§9.1.1 requires. `tests/release.test.ts` proves the loop works and that a
+modified file is rejected.
+
+`package.json` is release-shaped and no longer `private`; that flag comes off as
+part of the same change that makes the release checkable. The release channel is
+npm (`@agent-federation/pap-verifier`) plus GitHub Releases with `pap-vX.Y.Z`
+tags and published SHA-256 checksums (§2.1, §2.5). A release signature is
+optional in v0.1 (RFC §9.1.1, §14.1) and key management is deferred, so the
+checksum is the verification mechanism.
