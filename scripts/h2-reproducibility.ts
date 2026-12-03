@@ -144,6 +144,18 @@ export function hashDist(distDir: string): Record<string, string> {
   return found;
 }
 
+/** Local state that is not part of the tree a build is reproducible over. */
+const IGNORED_LOCAL_STATE = new Set([
+  "node_modules",
+  ".git",
+  ".agents",
+  ".bun",
+  ".npm",
+  "dist",
+  "release",
+  "coverage",
+]);
+
 /**
  * A hash over the source tree the build reads, independent of `git`. Two runs of
  * the same dirty tree hash the same; two different trees do not. It is what makes
@@ -181,14 +193,17 @@ function treeHash(dir: string): string {
  * inside `npm pack`, so it is taken from the already-built tree to avoid a second
  * build; the tarball is still the one a release would ship.
  */
-function packTarball(tree: string): string | undefined {
+function packTarball(tree: string, home: string): string | undefined {
+  // `npm` writes a cache under `$HOME/.npm`. Inheriting the caller's HOME would
+  // write outside the run — and when the caller's HOME is the repository, that
+  // is how a cache ended up in a commit. Both runs get their own.
   const packed = spawnSync(
     "npm",
     ["pack", "--pack-destination", tree, "--ignore-scripts", "--json"],
     {
       cwd: tree,
       encoding: "utf8",
-      env: { ...process.env, npm_config_ignore_scripts: "true" },
+      env: { ...process.env, HOME: home, npm_config_ignore_scripts: "true" },
     },
   );
   if (packed.status !== 0) return undefined;
@@ -226,13 +241,19 @@ export function runOnce(environment: string, workRoot: string): RunResult {
   rmSync(home, { recursive: true, force: true });
   mkdirSync(home, { recursive: true });
 
-  // Copy the sources the build reads. `node_modules` is linked, not copied: it is
-  // an input pinned by `bun.lock`, and copying it would only change its mtimes.
+  // Copy only the sources. Dependencies are *installed* in each environment from
+  // the same lockfile, as the spec's method requires: "fresh dependency
+  // installation from the same lockfile ... neither environment inherits the
+  // other's workspace, node_modules, cache". Copying `node_modules` would make
+  // the two environments partly the same environment by construction, and would
+  // leave the lockfile untested.
   for (const entry of readdirSync(repoRoot)) {
     if (
       entry === "node_modules" ||
       entry === ".git" ||
       entry === ".agents" ||
+      entry === ".bun" ||
+      entry === ".npm" ||
       entry === "release" ||
       entry === "dist"
     ) {
@@ -243,12 +264,23 @@ export function runOnce(environment: string, workRoot: string): RunResult {
       verbatimSymlinks: true,
     });
   }
-  cpSync(path.join(repoRoot, "node_modules"), path.join(tree, "node_modules"), {
-    recursive: true,
-    verbatimSymlinks: true,
-    filter: (source) =>
-      !path.relative(repoRoot, source).startsWith(path.join("node_modules", ".cache")),
+  const install = spawnSync("bun", ["install", "--frozen-lockfile"], {
+    cwd: tree,
+    encoding: "utf8",
+    env: { ...process.env, HOME: home, PWD: tree },
   });
+  if (install.status !== 0) {
+    // An environment that could not be prepared is not a reproducibility result.
+    return {
+      environment,
+      buildExitCode: -1,
+      dist: {},
+      implementationDigest: "",
+      installFailure: (install.stderr || install.stdout || "bun install failed")
+        .trim()
+        .slice(0, 400),
+    };
+  }
   // The generated module is build output; starting from the seed is part of the
   // declared input, and a stale value would silently make the run non-fresh.
   writeFileSync(
@@ -273,7 +305,7 @@ export function runOnce(environment: string, workRoot: string): RunResult {
     // What the release actually publishes is the npm tarball, which carries more
     // than `dist/` — schemas, README, package.json and the exec bit on the entry
     // point. Comparing only dist/ would leave the released bytes unattested.
-    result.tarballSha256 = packTarball(tree);
+    result.tarballSha256 = packTarball(tree, home);
   }
   return result;
 }
