@@ -135,7 +135,13 @@ moves the contract.
 ## Releases
 
 **Do not publish.** No npm publish, no GitHub release and no `pap-vX.Y.Z` tag is
-authorized from this repository yet. ODR-PAP-010 authorizes the split (§3 item 1)
+authorized from this repository yet.
+
+Because no release exists, `package.json` is deliberately **not** release-shaped yet: it is
+`private: true` and has no `repository`, `exports` or `files`. The release pull request
+([#2](https://github.com/agent-federation/pap-verifier/issues/2)) adds all four together with the
+`dist/` build, the Node shebang and the `files` allowlist (`dist/`, `schemas/`, `README.md`,
+`LICENSE`) — do not add them piecemeal, and do not flip `private` before that PR. ODR-PAP-010 authorizes the split (§3 item 1)
 and the T2 build model (§3 item 2), but the first public release is a **maintainer
 action** (§3, last paragraph; §4). The release channel is npm
 (`@agent-federation/pap-verifier`) plus GitHub Releases with `pap-vX.Y.Z` tags and
