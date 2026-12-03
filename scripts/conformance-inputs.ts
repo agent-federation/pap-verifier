@@ -60,17 +60,16 @@ function sha256(file: string): string {
  * relative to it. Directories are included so the manifest describes the tree as
  * it is; symlinks are *not* followed, because one of them is a test fixture.
  */
-function walkEntries(dir: string, relative = ""): string[] {
+function walkEntries(dir: string): string[] {
   const found: string[] = [];
-  for (const entry of readdirSync(path.join(dir, relative), { withFileTypes: true })) {
-    const next = relative === "" ? entry.name : `${relative}/${entry.name}`;
-    if (entry.isDirectory()) {
+  const walk = (relative: string): void => {
+    for (const entry of readdirSync(path.join(dir, relative), { withFileTypes: true })) {
+      const next = relative === "" ? entry.name : `${relative}/${entry.name}`;
       found.push(next);
-      found.push(...walkEntries(dir, next));
-    } else {
-      found.push(next);
+      if (entry.isDirectory()) walk(next);
     }
-  }
+  };
+  walk("");
   return found.sort();
 }
 
@@ -132,7 +131,18 @@ writeFileSync(manifestFile, `${JSON.stringify(body, null, 2)}\n`, "utf8");
 // A reproducible archive: sorted entries, fixed mtime, zeroed ownership. GNU tar
 // is required for `--sort` and `--owner`; without it the archive is still
 // correct, only not byte-identical across runs, so the version is checked.
-const tarVersion = execFileSync("tar", ["--version"], { encoding: "utf8" });
+let tarVersion = "";
+try {
+  tarVersion = execFileSync("tar", ["--version"], { encoding: "utf8" });
+} catch (error) {
+  fail(
+    [
+      "pap conformance: the `tar` command could not be run",
+      `  ${(error as Error).message}`,
+      "  GNU tar is required to build a reproducible archive",
+    ].join("\n"),
+  );
+}
 if (!/GNU tar/.test(tarVersion)) {
   fail(
     [

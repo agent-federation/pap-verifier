@@ -175,8 +175,16 @@ const conformance = spawnSync("bun", [path.join(repoRoot, "scripts", "conformanc
   encoding: "utf8",
   stdio: ["ignore", "pipe", "inherit"],
 });
-if (conformance.status !== 0) {
-  process.stderr.write(conformance.stdout ?? "");
+if (conformance.error !== undefined || conformance.status !== 0) {
+  // A spawn failure leaves `status` null with the reason only in `error`;
+  // reporting stdout alone would say "not built" and hide why.
+  if (conformance.error !== undefined) {
+    process.stderr.write(
+      `pap release: cannot run the conformance step: ${conformance.error.message}\n`,
+    );
+  } else {
+    process.stderr.write(conformance.stdout ?? "");
+  }
   process.stderr.write("pap release: the conformance inputs were not built\n");
   process.exit(1);
 }

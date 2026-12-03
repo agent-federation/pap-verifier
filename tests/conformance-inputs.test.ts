@@ -30,6 +30,27 @@ type Manifest = {
   files: Entry[];
 };
 
+/**
+ * Check a published checksum file the way the release notes tell a user to.
+ * `sha256sum` is a GNU coreutils utility that stock macOS does not ship, so a
+ * developer there would see the suite fail on a missing command rather than on a
+ * bad checksum; fall back to Perl's `shasum`, which every macOS has.
+ */
+function verifyChecksums(file: string, cwd: string): ReturnType<typeof spawnSync> {
+  const gnu = spawnSync("sha256sum", ["-c", file], { cwd, encoding: "utf8" });
+  if (gnu.error !== undefined && (gnu.error as { code?: string }).code === "ENOENT") {
+    return spawnSync("shasum", ["-a", "256", "-c", file], { cwd, encoding: "utf8" });
+  }
+  return gnu;
+}
+
+/** A spawn that never started says nothing useful in stdout/stderr: report `error`. */
+function ran(result: ReturnType<typeof spawnSync>, what: string): void {
+  if (result.error !== undefined) {
+    throw new Error(`could not run ${what}: ${result.error.message}`);
+  }
+}
+
 /** Build the conformance inputs and read back what they say about themselves. */
 function buildInputs(): { manifest: Manifest; archive: string; checksum: string } {
   const result = spawnSync("bun", [path.join(root, "scripts", "conformance-inputs.ts")], {
@@ -37,6 +58,7 @@ function buildInputs(): { manifest: Manifest; archive: string; checksum: string 
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", HOME: tempDir("conf-home-"), CI: "1" },
   });
+  ran(result, "the conformance build");
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   const manifest = JSON.parse(
     readFileSync(path.join(RELEASE, "CONFORMANCE-MANIFEST.json"), "utf8"),
@@ -106,7 +128,8 @@ test("every published input file carries a checksum, the manifest included", {
       `${file} needs its own checksum`,
     );
   }
-  const verified = spawnSync("sha256sum", ["-c", "CONFORMANCE-INPUTS.sha256"], { cwd: RELEASE });
+  const verified = verifyChecksums("CONFORMANCE-INPUTS.sha256", RELEASE);
+  ran(verified, "the checksum check");
   assert.equal(verified.status, 0, "every listed checksum must verify");
 });
 
@@ -127,10 +150,9 @@ test("the archive reproduces: the same tree, the same bytes", { timeout: 180_000
   const second = buildInputs();
   assert.equal(second.checksum, first.checksum, "two builds of the same tree must agree");
   // And the checksum file names the archive that exists.
-  assert.equal(
-    spawnSync("sha256sum", ["-c", "CONFORMANCE-INPUTS.sha256"], { cwd: RELEASE }).status,
-    0,
-  );
+  const verified = verifyChecksums("CONFORMANCE-INPUTS.sha256", RELEASE);
+  ran(verified, "the checksum check");
+  assert.equal(verified.status, 0);
 });
 
 test("the archive extracts to a corpus the verifier accepts, symlink intact", {
@@ -193,6 +215,7 @@ test("the release publishes the conformance inputs beside the verifier, each wit
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", HOME: tempDir("conf-rel-"), CI: "1" },
   });
+  ran(result, "the release build");
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 
   for (const file of [
@@ -224,10 +247,8 @@ test("a conformance archive that does not match its checksum is refused", {
   writeFileSync(copy, `${readFileSync(archive, "utf8")}x`, { flag: "a" });
   mkdirSync(work, { recursive: true });
 
-  const result = spawnSync("sha256sum", ["-c", path.join(RELEASE, "CONFORMANCE-INPUTS.sha256")], {
-    cwd: work,
-    encoding: "utf8",
-  });
+  const result = verifyChecksums(path.join(RELEASE, "CONFORMANCE-INPUTS.sha256"), work);
+  ran(result, "the checksum check");
   assert.notEqual(result.status, 0, "a modified archive must fail its published checksum");
   assert.ok(checksum.length === 64);
 });
