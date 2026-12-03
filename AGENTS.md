@@ -248,7 +248,7 @@ bun run release:conformance # only the conformance inputs, if that is what you a
 | `pap-v<v>-conformance-inputs.tar.gz` + `CONFORMANCE-INPUTS.sha256` | implementing PAP: the §12 corpus, the Appendix E vectors, the case lists and the schemas |
 
 plus `CONFORMANCE-MANIFEST.json` (one SHA-256 per input file) and
-`RELEASE-NOTES.md`. The split is deliberate: an implementer needs 5 MB of corpus,
+`RELEASE-NOTES.md`. The split is deliberate: an implementer needs the corpus (1.6 MB of data),
 a consumer of the verifier does not, and bundling it into the npm package would
 charge every `npm install` for it. RFC §13.7 asks for the corpus as inert data
 with a checksum manifest on the tagged release, which is exactly this.

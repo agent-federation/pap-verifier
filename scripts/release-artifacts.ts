@@ -167,7 +167,7 @@ writeFileSync(path.join(outDir, "SHA256SUMS"), `${digest}  ${info.filename}\n`, 
 
 // The conformance inputs are the release's second artifact (RFC §13.7;
 // ODR-PAP-007 §6.4): the §12 corpus, the Appendix E vectors, the case lists and
-// the schemas, for an independent implementer. They are 5 MB of inert data, so
+// the schemas, for an independent implementer. They are ~1.6 MB of inert data, so
 // they live beside the npm tarball rather than inside it — and each has its own
 // checksum, which is what "checksums for every artifact" requires.
 const conformance = spawnSync("bun", [path.join(repoRoot, "scripts", "conformance-inputs.ts")], {
@@ -221,7 +221,7 @@ implement PAP, not for people who run the verifier:
 | Manifest | \`CONFORMANCE-MANIFEST.json\`, one SHA-256 per input file |
 
 They are separate on purpose: an implementer needs the corpus, a consumer of the
-verifier does not, and bundling 5 MB of test data into every \`npm install\` would
+verifier does not, and bundling 1.6 MB of test data into every \`npm install\` would
 charge the second for the first (RFC §13.7 lists them as their own tagged,
 checksummed artifacts). The archive preserves the corpus exactly — including the
 symlink that is itself the F23 fixture — and is built reproducibly, so the same

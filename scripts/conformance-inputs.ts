@@ -4,7 +4,7 @@
  *
  * The verifier's npm package carries the verifier. The conformance corpus — the
  * §12 fixtures, the Appendix E vectors, the case lists and the normative schemas
- * — is what an *independent implementer* works from, and it is 5 MB of inert
+ * — is what an *independent implementer* works from, and it is ~1.6 MB of inert
  * data that a consumer of the verifier does not need. So it ships as its own
  * artifact, beside the npm tarball, in the same release:
  *
@@ -93,6 +93,10 @@ const files: { path: string; sha256?: string; bytes?: number; type: "file" | "sy
   [];
 for (const input of INPUTS) {
   const source = path.join(repoRoot, input);
+  // The top-level directory is an entry of the archive too, so the manifest
+  // lists it; otherwise the archive and its manifest would describe different
+  // sets of entries.
+  files.push({ path: input, type: "dir" });
   cpSync(source, path.join(staging, input), { recursive: true, verbatimSymlinks: true });
   for (const relative of walkEntries(source)) {
     const absolute = path.join(source, relative);
@@ -159,9 +163,13 @@ execFileSync(
 );
 
 const checksum = sha256(archive);
+// Every file the release publishes gets a checksum, the manifest included: it is
+// an artifact a consumer downloads and trusts, and a manifest nobody can check
+// is a claim rather than evidence.
+const manifestSum = sha256(manifestFile);
 writeFileSync(
   path.join(outDir, "CONFORMANCE-INPUTS.sha256"),
-  `${checksum}  ${archiveName}\n`,
+  `${checksum}  ${archiveName}\n${manifestSum}  CONFORMANCE-MANIFEST.json\n`,
   "utf8",
 );
 rmSync(staging, { recursive: true, force: true });

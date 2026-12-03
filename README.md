@@ -92,7 +92,7 @@ what the release does and does not establish:
 | `agent-federation-pap-verifier-<v>.tgz` (`SHA256SUMS`) | running the verifier |
 | `pap-v<v>-conformance-inputs.tar.gz` (`CONFORMANCE-INPUTS.sha256`) | implementing PAP: the §12 corpus, the Appendix E vectors, the case lists and the schemas, with `CONFORMANCE-MANIFEST.json` giving one SHA-256 per file |
 
-They are separate because an implementer needs 5 MB of corpus and a verifier user
+They are separate because an implementer needs the corpus (1.6 MB) and a verifier user
 does not; RFC §13.7 asks for the corpus as inert, checksummed data on the tagged
 release, which is what the second artifact is.
 

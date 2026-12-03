@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { root } from "./support.js";
@@ -91,6 +92,36 @@ test("the manifest describes every input the archive carries, symlink included",
   );
 });
 
+test("every published input file carries a checksum, the manifest included", {
+  timeout: 120_000,
+}, () => {
+  // The manifest is an artifact a consumer downloads and trusts; one nobody can
+  // check is a claim rather than evidence.
+  buildInputs();
+  const sums = readFileSync(path.join(RELEASE, "CONFORMANCE-INPUTS.sha256"), "utf8");
+  for (const file of ["CONFORMANCE-MANIFEST.json"]) {
+    assert.match(
+      sums,
+      new RegExp(`^[0-9a-f]{64}  ${file}$`, "m"),
+      `${file} needs its own checksum`,
+    );
+  }
+  const verified = spawnSync("sha256sum", ["-c", "CONFORMANCE-INPUTS.sha256"], { cwd: RELEASE });
+  assert.equal(verified.status, 0, "every listed checksum must verify");
+});
+
+test("the manifest lists the archive's top-level directories, not only their contents", {
+  timeout: 120_000,
+}, () => {
+  const { manifest } = buildInputs();
+  const roots = manifest.files.filter((file) => file.type === "dir" && !file.path.includes("/"));
+  assert.deepEqual(
+    roots.map((file) => file.path),
+    ["fixtures", "schemas"],
+    "the archive contains these directories, so its manifest must describe them",
+  );
+});
+
 test("the archive reproduces: the same tree, the same bytes", { timeout: 180_000 }, () => {
   const first = buildInputs();
   const second = buildInputs();
@@ -145,10 +176,7 @@ test("the corpus in the archive is what the repository's own conformance suite r
     .filter((file) => file.type === "file" && file.sha256 !== undefined)
     .filter((file) => {
       const local = readFileSync(path.join(root, file.path));
-      return (
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        require("node:crypto").createHash("sha256").update(local).digest("hex") !== file.sha256
-      );
+      return createHash("sha256").update(local).digest("hex") !== file.sha256;
     })
     .map((file) => file.path);
   assert.deepEqual(drifted, [], "every published input must match the tree it was built from");
