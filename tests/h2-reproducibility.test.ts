@@ -30,17 +30,23 @@ const PINNED: Pins = {
   os: "linux",
   arch: "x64",
   unpinned: [],
+  sourceRepositoryClean: true,
+  treeSha256: "b".repeat(64),
 };
+
+const TARBALL = "c".repeat(64);
 
 const run = (
   environment: string,
   dist: Record<string, string>,
   digest = "sha256:" + "1".repeat(64),
+  tarballSha256: string | undefined = TARBALL,
 ): RunResult => ({
   environment,
   buildExitCode: 0,
   dist,
   implementationDigest: digest,
+  tarballSha256,
 });
 
 function label(first: RunResult, second: RunResult, pins = PINNED): H2Label {
@@ -89,6 +95,39 @@ test("a failed build is never a reproducibility label", () => {
   assert.equal(label(run("run-a", { "cli.js": "aa" }), failed), "NOT_REPRODUCIBLE");
 });
 
+test("a dirty source repository is INCONCLUSIVE: those bytes are not the commit's", () => {
+  // The first version of this harness certified a dirty tree against the commit
+  // it named. Two copies of uncommitted work agree with each other and prove
+  // nothing about the commit, so the label has to refuse.
+  const dirty: Pins = { ...PINNED, sourceRepositoryClean: false };
+  const files = { "cli.js": "aa" };
+  const verdict = compare(run("run-a", files), run("run-b", files), dirty);
+  assert.equal(verdict.label, "INCONCLUSIVE");
+  assert.match(verdict.differences.join(), /not clean/);
+});
+
+test("a differing npm tarball is NOT_REPRODUCIBLE even when dist/ matches", () => {
+  // The released bytes are the tarball: it carries schemas, README and the exec
+  // bit as well as dist/. Comparing only the modules would leave it unattested.
+  const files = { "cli.js": "aa" };
+  assert.equal(
+    compare(
+      run("run-a", files, undefined, "d".repeat(64)),
+      run("run-b", files, undefined, "e".repeat(64)),
+      PINNED,
+    ).label,
+    "NOT_REPRODUCIBLE",
+  );
+});
+
+test("a tarball missing from either run is NOT_REPRODUCIBLE", () => {
+  const files = { "cli.js": "aa" };
+  assert.equal(
+    compare(run("run-a", files, undefined, undefined), run("run-b", files), PINNED).label,
+    "NOT_REPRODUCIBLE",
+  );
+});
+
 test("a missing pin makes the result INCONCLUSIVE, not reproducible", () => {
   // The H2 definition: "A missing pin makes the run INCONCLUSIVE." An unpinned
   // comparison that happens to match proves nothing about the declared inputs.
@@ -134,9 +173,15 @@ test("the end-to-end run reports REPRODUCIBLE_BYTE_IDENTICAL for this tree", {
     label: string;
     normalization: null;
     differences: string[];
-    runs: { dist: Record<string, string>; implementationDigest: string }[];
+    pins: Pins;
+    runs: RunResult[];
   };
   assert.equal(record.label, "REPRODUCIBLE_BYTE_IDENTICAL", record.differences.join("; "));
+  // The run must be of a clean tree, and must attest the released tarball too.
+  assert.equal(record.pins.sourceRepositoryClean, true);
+  assert.match(record.pins.treeSha256, /^[0-9a-f]{64}$/);
+  assert.match(record.runs[0]!.tarballSha256 ?? "", /^[0-9a-f]{64}$/);
+  assert.equal(record.runs[0]!.tarballSha256, record.runs[1]!.tarballSha256);
   assert.equal(record.normalization, null, "no normalization may be declared after the fact");
   const [first, second] = record.runs;
   assert.ok(Object.keys(first!.dist).length > 20, "the comparison covers the whole artifact");

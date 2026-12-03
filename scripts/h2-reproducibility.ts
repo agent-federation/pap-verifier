@@ -35,6 +35,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,7 +48,8 @@ export type H2Label =
   | "REPRODUCIBLE_BYTE_IDENTICAL"
   | "REPRODUCIBLE_NORMALIZED"
   | "NOT_REPRODUCIBLE"
-  | "INCONCLUSIVE";
+  | "INCONCLUSIVE"
+  | "NOT_TESTED";
 
 export interface Pins {
   commit: string;
@@ -58,6 +60,14 @@ export interface Pins {
   arch: string;
   /** Anything that makes the environment uncontrolled. */
   unpinned: string[];
+  /**
+   * Whether the repository the evidence claims to be about was clean. A build of
+   * a dirty tree is not a build of `commit`, so attesting those bytes to that
+   * commit would be false provenance.
+   */
+  sourceRepositoryClean: boolean;
+  /** Hash of the tree actually built, so a dirty run is still identifiable. */
+  treeSha256: string;
 }
 
 export interface RunResult {
@@ -70,6 +80,8 @@ export interface RunResult {
   implementationDigest: string;
   /** The tarball the release would ship, if `npm pack` was run. */
   tarballSha256?: string;
+  /** Set when the environment could not be prepared — never a success path. */
+  installFailure?: string;
 }
 
 const sha256 = (bytes: Buffer | string): string => createHash("sha256").update(bytes).digest("hex");
@@ -87,6 +99,16 @@ export function readPins(): Pins {
   const node = spawnSync("node", ["--version"], { encoding: "utf8" });
   const lockfile = path.join(repoRoot, "bun.lock");
   const unpinned: string[] = [];
+  const dirty = (() => {
+    try {
+      return execFileSync("git", ["status", "--porcelain"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }).trim();
+    } catch {
+      return "git status unavailable";
+    }
+  })();
   if (commit === "") unpinned.push("git commit");
   if (bun.status !== 0) unpinned.push("bun version");
   if (node.status !== 0) unpinned.push("node version");
@@ -99,6 +121,10 @@ export function readPins(): Pins {
     os: process.platform,
     arch: process.arch,
     unpinned,
+    sourceRepositoryClean: dirty === "",
+    // A dirty run still produces evidence about *some* tree; hashing it keeps the
+    // record honest instead of discarding the run.
+    treeSha256: treeHash(repoRoot),
   };
 }
 
@@ -116,6 +142,63 @@ export function hashDist(distDir: string): Record<string, string> {
   };
   walk("");
   return found;
+}
+
+/**
+ * A hash over the source tree the build reads, independent of `git`. Two runs of
+ * the same dirty tree hash the same; two different trees do not. It is what makes
+ * a dirty run identifiable instead of merely rejected.
+ */
+function treeHash(dir: string): string {
+  const hash = createHash("sha256");
+  const walk = (relative: string): void => {
+    let entries: string[];
+    try {
+      entries = readdirSync(path.join(dir, relative)).sort();
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry === "node_modules" || entry === ".git" || entry === ".agents" || entry === ".bun")
+        continue;
+      const next = relative === "" ? entry : `${relative}/${entry}`;
+      const stats = statSync(path.join(dir, next), { throwIfNoEntry: false });
+      if (stats === undefined) continue;
+      if (stats.isDirectory()) walk(next);
+      else if (stats.isFile())
+        hash
+          .update(next)
+          .update("\0")
+          .update(readFileSync(path.join(dir, next)));
+    }
+  };
+  walk("");
+  return hash.digest("hex");
+}
+
+/**
+ * The artifact the release publishes, packed from this tree. `prepack` rebuilds
+ * inside `npm pack`, so it is taken from the already-built tree to avoid a second
+ * build; the tarball is still the one a release would ship.
+ */
+function packTarball(tree: string): string | undefined {
+  const packed = spawnSync(
+    "npm",
+    ["pack", "--pack-destination", tree, "--ignore-scripts", "--json"],
+    {
+      cwd: tree,
+      encoding: "utf8",
+      env: { ...process.env, npm_config_ignore_scripts: "true" },
+    },
+  );
+  if (packed.status !== 0) return undefined;
+  try {
+    const [info] = JSON.parse(packed.stdout) as { filename: string }[];
+    const file = path.join(tree, info!.filename);
+    return existsSync(file) ? sha256(readFileSync(file)) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The implementation digest the built artifact reports for itself. */
@@ -137,6 +220,11 @@ export function runOnce(environment: string, workRoot: string): RunResult {
   const tree = path.join(workRoot, environment);
   rmSync(tree, { recursive: true, force: true });
   mkdirSync(tree, { recursive: true });
+  // A fresh HOME too: `bun install` writes caches under it, and two runs sharing
+  // one would be sharing state the comparison is supposed to rule out.
+  const home = path.join(workRoot, `${environment}-home`);
+  rmSync(home, { recursive: true, force: true });
+  mkdirSync(home, { recursive: true });
 
   // Copy the sources the build reads. `node_modules` is linked, not copied: it is
   // an input pinned by `bun.lock`, and copying it would only change its mtimes.
@@ -171,7 +259,7 @@ export function runOnce(environment: string, workRoot: string): RunResult {
   const build = spawnSync("bun", ["run", "build"], {
     cwd: tree,
     encoding: "utf8",
-    env: { ...process.env, PWD: tree },
+    env: { ...process.env, HOME: home, PWD: tree },
   });
   const dist = path.join(tree, "dist");
   const result: RunResult = {
@@ -182,6 +270,10 @@ export function runOnce(environment: string, workRoot: string): RunResult {
   };
   if (result.buildExitCode === 0 && existsSync(path.join(dist, "node-entry.js"))) {
     result.implementationDigest = digestOf(dist);
+    // What the release actually publishes is the npm tarball, which carries more
+    // than `dist/` — schemas, README, package.json and the exec bit on the entry
+    // point. Comparing only dist/ would leave the released bytes unattested.
+    result.tarballSha256 = packTarball(tree);
   }
   return result;
 }
@@ -199,6 +291,15 @@ export function compare(
     return {
       label: "INCONCLUSIVE",
       differences: pins.unpinned.map((pin) => `unpinned input: ${pin}`),
+    };
+  }
+  // The spec requires a clean source repository before the run: two copies of a
+  // dirty tree agree with each other, and prove nothing about the commit they
+  // name. This is the case that made the first version of this harness overclaim.
+  if (!pins.sourceRepositoryClean) {
+    return {
+      label: "INCONCLUSIVE",
+      differences: ["the source repository was not clean; the bytes are not the commit's"],
     };
   }
   const differences: string[] = [];
@@ -220,6 +321,14 @@ export function compare(
   if (first.implementationDigest !== second.implementationDigest) {
     differences.push(
       `implementationDigest: ${first.implementationDigest} != ${second.implementationDigest}`,
+    );
+  }
+  // The released artifact, not just the modules it contains.
+  if (first.tarballSha256 === undefined || second.tarballSha256 === undefined) {
+    differences.push("the npm tarball was not produced in both runs");
+  } else if (first.tarballSha256 !== second.tarballSha256) {
+    differences.push(
+      `tarball: ${first.tarballSha256.slice(0, 16)} != ${second.tarballSha256.slice(0, 16)}`,
     );
   }
   return {
