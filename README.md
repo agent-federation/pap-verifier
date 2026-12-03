@@ -96,7 +96,7 @@ pap --version
 
 `pap --version` prints the `implementationDigest` recorded in the same notes. A
 file that does not match the checksum is not the published artifact: both
-`sha256sum` and `bun run release:verify` refuse it. `tests/release.test.ts`
+`sha256sum` and `./scripts/release-verify` refuse it. `tests/release.test.ts`
 exercises exactly that loop, including the refusal.
 
 Cross-environment reproducibility is not yet evidenced, so the checksum pins

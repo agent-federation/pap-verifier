@@ -27,8 +27,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "prepack": "bun run build 1>&2",
-    "release:artifacts": "bun scripts/release-artifacts.ts",
-    "release:verify": "bun scripts/release-artifacts.ts --verify"
+    "release:artifacts": "bun scripts/release-artifacts.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

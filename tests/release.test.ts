@@ -23,18 +23,25 @@ after(cleanupTempDirs);
 const RELEASE = path.join(root, "release");
 
 /**
- * Run the release script. `mode` is the script's own first argument — `--write`
- * (the default, which packs the tarball) or `--verify <tarball> <SHA256SUMS>`.
- * It is passed explicitly because a mistake here would silently turn a
- * verification into a release, which is the one thing this file must not do.
+ * Run the release tooling the way a person does: `--write` runs the script that
+ * produces the evidence, `--verify` runs the executable wrapper, whose whole
+ * point is resolving the caller's relative paths (a package script cannot — see
+ * `scripts/release-verify`). `cwd` is passed through so the test can be the
+ * user standing in `release/`.
  */
 function run(
   mode: "--write" | "--verify",
   args: string[],
+  cwd: string = root,
 ): { status: number | null; stdout: string; stderr: string } {
-  const argv = mode === "--write" ? [] : ["--verify", ...args];
-  return spawnSync("bun", [path.join(root, "scripts", "release-artifacts.ts"), ...argv], {
-    cwd: root,
+  // `--write` is a Bun script; `--verify` is the shell wrapper a user runs, so it
+  // is executed directly rather than through an interpreter.
+  const [command, argv] =
+    mode === "--write"
+      ? ["bun", [path.join(root, "scripts", "release-artifacts.ts")]]
+      : [path.join(root, "scripts", "release-verify"), args];
+  return spawnSync(command, argv, {
+    cwd,
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "", HOME: tempDir("release-home-"), CI: "1" },
   });
@@ -110,6 +117,39 @@ test("the documented offline check passes on the published file and fails on a m
   assert.equal(refused.status, 1, "the verify path must exit non-zero");
   assert.match(refused.stderr, /checksum mismatch/);
   assert.match(refused.stderr, /do not install it/);
+});
+
+test("verification accepts the relative paths a user standing in release/ would type", {
+  timeout: 180_000,
+}, () => {
+  // `bun run` makes a package script's cwd the package root, so a relative path
+  // silently resolved against the root instead of where the user stands, and the
+  // "no such file" that produced looked like a failed integrity check. The
+  // documented entry point is the executable wrapper; this is what it is for.
+  const prepared = run("--write", []);
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const tarball = readFileSync(path.join(RELEASE, "SHA256SUMS"), "utf8").trim().split(" ")[2]!;
+
+  // Run from `release/`, which is *not* the package root: if the wrapper fails
+  // to capture the caller's directory, the path resolves against the root and
+  // the file is not found. A cwd equal to the root would pass either way — which
+  // is why this test used to pass with the wrapper broken.
+  assert.notEqual(path.resolve(RELEASE), path.resolve(root));
+  const relative = run("--verify", [tarball, "SHA256SUMS"], RELEASE);
+  assert.equal(relative.status, 0, `${relative.stdout}${relative.stderr}`);
+  assert.match(relative.stdout, /matches [0-9a-f]{64}/);
+
+  // And the tamper path from the same directory, so the test proves the check
+  // still discriminates after the path fix rather than just finding the file.
+  const tampered = tempDir("release-rel-");
+  writeFileSync(
+    path.join(tampered, tarball),
+    `${readFileSync(path.join(RELEASE, tarball), "utf8")}x`,
+  );
+  copyFileSync(path.join(RELEASE, "SHA256SUMS"), path.join(tampered, "SHA256SUMS"));
+  const refused = run("--verify", [tarball, "SHA256SUMS"], tampered);
+  assert.equal(refused.status, 1, "a modified file must still be refused");
+  assert.match(refused.stderr, /checksum mismatch/);
 });
 
 test("the release refuses to run while the package is private", { timeout: 60_000 }, () => {

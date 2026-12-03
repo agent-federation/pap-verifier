@@ -236,7 +236,7 @@ which is now built and checked in CI.
 
 ```bash
 bun run release:artifacts   # packs, writes release/{tarball,SHA256SUMS,RELEASE-NOTES.md}
-bun run release:verify <tarball> [SHA256SUMS]   # checks a file against a published checksum
+./scripts/release-verify <tarball> [SHA256SUMS]   # checks a file against a published checksum
 ```
 
 The tarball's SHA-256 is what a user pins and checks offline (RFC §9.1.1). The
@@ -249,7 +249,7 @@ that file, not a rebuild of it. A signature is optional in v0.1 (RFC §9.1.1,
 
 `tests/release.test.ts` proves the loop: it writes the evidence, checks the file
 with the documented `sha256sum -c`, and confirms both `sha256sum` and
-`release:verify` reject a modified copy. `tests/package-install.test.ts` proves
+`./scripts/release-verify` reject a modified copy. `tests/package-install.test.ts` proves
 the artifact installs and runs from a tarball under Node alone.
 
 ## What not to do

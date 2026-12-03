@@ -54,8 +54,19 @@ if (mode === "--verify") {
   // Offline verification of a published release. `sha256sum -c` is the POSIX
   // form the notes tell a user to run; this path exists so the repository can
   // check the same thing in CI without depending on where the file sits.
-  const tarball = process.argv[3];
-  const sumsFile = process.argv[4] ?? path.join(outDir, "SHA256SUMS");
+  // `bun run` runs this script with the package root as the working directory,
+  // so a path the caller typed relative to *their* directory must be resolved
+  // against that directory — the one the `release:verify` script captured before
+  // the runner changed into the root.
+  // An empty value is not `nullish`, so `??` would keep it and `path.resolve("")`
+  // would silently mean the current directory — the exact ambiguity this exists
+  // to remove. Treat empty as absent.
+  const invokedFrom = process.env.PAP_INVOKED_FROM;
+  const from = invokedFrom !== undefined && invokedFrom !== "" ? invokedFrom : process.cwd();
+  const resolve = (value: string): string =>
+    path.isAbsolute(value) ? value : path.resolve(from, value);
+  const tarball = process.argv[3] === undefined ? undefined : resolve(process.argv[3]);
+  const sumsFile = resolve(process.argv[4] ?? path.join(outDir, "SHA256SUMS"));
   if (tarball === undefined) {
     process.stderr.write(
       "usage: bun scripts/release-artifacts.ts --verify <tarball> [SHA256SUMS]\n",
@@ -131,11 +142,13 @@ writeFileSync(path.join(outDir, "SHA256SUMS"), `${digest}  ${info.filename}\n`, 
 
 // The artifact's own value, read from the file, not from a build log: if the
 // tarball is what shipped, this is what a report will say.
-const artifactDir = path.join(repoRoot, "dist");
-const emitted = readFileSync(path.join(artifactDir, "version.build.js"), "utf8");
-const implementationDigest = [...emitted.matchAll(/"([0-9a-z]+:[0-9a-f]*|[0-9a-f]+)"/g)]
-  .map((part) => part[1]!)
-  .join("");
+const version = execFileSync("node", [path.join(repoRoot, "dist", "node-entry.js"), "--version"], {
+  encoding: "utf8",
+});
+const implementationDigest = /^implementationDigest: (sha256:[0-9a-f]{64})$/m.exec(version)?.[1];
+if (implementationDigest === undefined) {
+  fail("pap release: the built artifact did not report an implementationDigest");
+}
 
 writeFileSync(
   path.join(outDir, "RELEASE-NOTES.md"),
