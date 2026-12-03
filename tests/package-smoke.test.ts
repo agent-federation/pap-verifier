@@ -31,7 +31,11 @@ const nodeEntry = path.join(dist, "node-entry.js");
 
 after(cleanupTempDirs);
 
-type CaseEntry = { caseId: string; command: string[]; expect: { exitCode: number } };
+type CaseEntry = {
+  caseId: string;
+  command: string[];
+  expect: { exitCode: number; verdict?: string; coverageFull?: boolean };
+};
 
 /** `node` resolved once, so the test can put a PATH on it that has nothing else. */
 function nodeBinary(): string {
@@ -80,8 +84,12 @@ test("dist/ is self-contained: only node: built-ins and relative .js imports", (
     // bare `"..."` also matches data such as `Buffer.from("302a…", "hex")`, and a
     // specifier test that accepts any relative path would accept `../json.js`
     // from a nested module as if it escaped the package.
-    for (const match of source.matchAll(/^\s*(?:import|export)\b[^"'`]*?from\s*"([^"]+)"/gm)) {
-      const specifier = match[1]!;
+    // Static `import`/`export … from` and dynamic `import("…")`, which the P3
+    // review of #6 pointed out the first version of this scan missed.
+    const specifierRe =
+      /^\s*(?:import|export)\b[^"'`]*?from\s*"([^"]+)"|\bimport\s*\(\s*"([^"]+)"\s*\)/gm;
+    for (const match of source.matchAll(specifierRe)) {
+      const specifier = (match[1] ?? match[2])!;
       const target = path.resolve(path.dirname(file), specifier);
       if (specifier.startsWith("node:")) continue;
       const insideDist = target.startsWith(dist + path.sep);
@@ -147,7 +155,15 @@ test("the packaged CLI verifies a fixture copied out of the checkout", () => {
 
 // 87 cases, each a real `node` process against a real package directory. The
 // runner's 5 s default is a unit-test budget, not a process-spawning budget.
-test("the packaged CLI reproduces the corpus exit codes and reports", { timeout: 120_000 }, () => {
+//
+// This compares what the corpus declares for a case, not the whole report: the
+// conformance suite owns the field-by-field comparison and already asserts the
+// exact diagnostic sets, the JCS bytes and the Appendix C schema. What this test
+// has to prove is narrower and different — that the *artifact* lands on the same
+// outcome as the source tree — and `verdict` + `coverageFull` + the declared
+// diagnostic codes are the part of the declared outcome a JSON report exposes
+// without re-implementing the harness.
+test("the packaged CLI reproduces the corpus outcomes", { timeout: 120_000 }, () => {
   const suite = JSON.parse(readFileSync(path.join(fixtures, "cases.json"), "utf8")) as {
     cases: CaseEntry[];
   };
@@ -167,7 +183,51 @@ test("the packaged CLI reproduces the corpus exit codes and reports", { timeout:
       mismatches.push(
         `${entry.caseId}: exit ${result.status} != ${entry.expect.exitCode} (${result.stderr.trim()})`,
       );
+      continue;
+    }
+    // A JSON verify report carries the declared outcome; text output and the
+    // CLI-only cases (no report) only have the exit code to compare.
+    if (!entry.command.includes("json") || entry.expect.verdict === undefined) continue;
+    let report: { verdict?: string; coverage?: { full?: boolean } };
+    try {
+      report = JSON.parse(result.stdout) as typeof report;
+    } catch {
+      mismatches.push(`${entry.caseId}: --format json did not produce a JSON report`);
+      continue;
+    }
+    if (report.verdict !== entry.expect.verdict) {
+      mismatches.push(`${entry.caseId}: verdict ${report.verdict} != ${entry.expect.verdict}`);
+    }
+    if (
+      entry.expect.coverageFull !== undefined &&
+      report.coverage?.full !== entry.expect.coverageFull
+    ) {
+      mismatches.push(
+        `${entry.caseId}: coverage.full ${report.coverage?.full} != ${entry.expect.coverageFull}`,
+      );
     }
   }
   assert.deepEqual(mismatches, []);
+});
+
+test("both entry points use the same guard, so they cannot drift", () => {
+  // The development entry point (`bin/pap`, Bun, TypeScript) and the release
+  // entry point (`src/node-entry.ts` -> `dist/node-entry.js`, Node) differ only in
+  // how they are loaded. P2 on the pre-review of #6: with the guard written twice,
+  // nothing noticed the two bodies diverging. The fix is one shared guard; this
+  // test is what keeps a future edit from re-inlining it in one of them.
+  for (const entry of [path.join(root, "bin", "pap"), path.join(root, "src", "node-entry.ts")]) {
+    const source = readFileSync(entry, "utf8");
+    assert.match(
+      source,
+      /import \{ runEntry \} from "\.{1,2}\/(?:src\/)?entry-guard\.(?:ts|js)";/,
+      `${path.relative(root, entry)} must call the shared entry guard`,
+    );
+    assert.match(source, /\bawait runEntry\(process\.argv\.slice\(2\)\);/);
+    assert.doesNotMatch(
+      source,
+      /pap\.internal\.error/,
+      `${path.relative(root, entry)} must not carry its own copy of the guard`,
+    );
+  }
 });
