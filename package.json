@@ -30,7 +30,8 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "prepack": "bun run build 1>&2",
-    "release:artifacts": "bun scripts/release-artifacts.ts"
+    "release:artifacts": "bun scripts/release-artifacts.ts",
+    "release:conformance": "bun scripts/conformance-inputs.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

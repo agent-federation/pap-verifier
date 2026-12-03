@@ -235,9 +235,34 @@ which is now built and checked in CI.
 ### Producing the release evidence
 
 ```bash
-bun run release:artifacts   # packs, writes release/{tarball,SHA256SUMS,RELEASE-NOTES.md}
+bun run release:artifacts   # packs both artifacts into release/ (it also runs release:conformance)
+bun run release:conformance # only the conformance inputs, if that is what you are working on
 ./scripts/release-verify <tarball> [SHA256SUMS]   # checks a file against a published checksum
 ```
+
+`release/` ends up with **two artifacts**, each with its own checksum:
+
+| File | For |
+|---|---|
+| `agent-federation-pap-verifier-<v>.tgz` + `SHA256SUMS` | running the verifier |
+| `pap-v<v>-conformance-inputs.tar.gz` + `CONFORMANCE-INPUTS.sha256` | implementing PAP: the §12 corpus, the Appendix E vectors, the case lists and the schemas |
+
+plus `CONFORMANCE-MANIFEST.json` (one SHA-256 per input file) and
+`RELEASE-NOTES.md`. The split is deliberate: an implementer needs the corpus (1.6 MB of data),
+a consumer of the verifier does not, and bundling it into the npm package would
+charge every `npm install` for it. RFC §13.7 asks for the corpus as inert data
+with a checksum manifest on the tagged release, which is exactly this.
+
+The archive keeps the corpus **exactly**, including `F23-symlink`: a copy that
+dereferenced it would ship a corpus where the symlink fixture tests nothing.
+It also reproduces — sorted entries, fixed mtime, zeroed ownership, GNU tar
+required and checked — so the same tree always yields the same bytes.
+`tests/conformance-inputs.test.ts` proves all of that — and one test does the
+full artifact-only run in a temporary directory: it packs the verifier, builds
+the archive, extracts the corpus, installs the tarball into a separate prefix and
+runs every case of the **extracted** corpus against the **installed** verifier,
+with nothing from this checkout on the path. That is the release promise, and it
+is now a CI gate rather than something recorded once by hand.
 
 The tarball's SHA-256 is what a user pins and checks offline (RFC §9.1.1). The
 `implementationDigest` recorded in the notes answers a different question — which
