@@ -19,8 +19,11 @@
  * question — which checker implementation ran — and is recorded in the notes so a
  * report can be traced back to a file, not so the two are compared.
  *
- * Run with `--check` to verify a checksum from a published release instead of
- * writing one: it re-packs nothing and verifies the file it is pointed at.
+ * Two modes, and no others: `--write` (the default) produces the evidence;
+ * `--verify <tarball> [SHA256SUMS]` checks a file against a published checksum
+ * without writing anything. An unknown mode is a usage error (exit 64) — it must
+ * never be read as "no mode given", because that would turn a typo in a
+ * verification command into a release.
  */
 
 import { createHash } from "node:crypto";
@@ -49,12 +52,33 @@ function sha256(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
-const mode = process.argv[2] ?? "--write";
+// Only two modes exist. Anything else — a typo, a flag from another tool, the
+// `--check` an earlier header mentioned — must fail as a usage error. Falling
+// through to the write path would make `--verfiy <tarball>` regenerate the
+// release instead of checking it, and exit 0 doing so.
+const MODES = ["--write", "--verify"] as const;
+type Mode = (typeof MODES)[number];
+
+const requested = process.argv[2] ?? "--write";
+if (!(MODES as readonly string[]).includes(requested)) {
+  process.stderr.write(
+    [
+      `pap release: unknown mode ${JSON.stringify(requested)}`,
+      "usage: bun scripts/release-artifacts.ts [--write]",
+      "       bun scripts/release-artifacts.ts --verify <tarball> [SHA256SUMS]",
+      "",
+    ].join("\n"),
+  );
+  process.exit(64);
+}
+const mode = requested as Mode;
 
 if (mode === "--verify") {
-  // Offline verification of a published release. `sha256sum -c` is the POSIX
-  // form the notes tell a user to run; this path exists so the repository can
-  // check the same thing in CI without depending on where the file sits.
+  // Offline verification of a published release. `sha256sum -c` is the GNU
+  // coreutils form the notes tell a user to run — not a POSIX utility, and not
+  // present on stock macOS, which is why the notes give a `shasum` equivalent
+  // too; this path exists so the repository can check the same thing in CI
+  // without depending on where the file sits.
   // `bun run` runs this script with the package root as the working directory,
   // so a path the caller typed relative to *their* directory must be resolved
   // against that directory — the one the `release:verify` script captured before
@@ -181,11 +205,18 @@ involved:
 \`\`\`bash
 curl -LO <release-url>/${info.filename}
 curl -LO <release-url>/SHA256SUMS
+
+# GNU coreutils (Linux, WSL, \`brew install coreutils\` on macOS):
 sha256sum -c SHA256SUMS --ignore-missing
+
+# macOS stock (no coreutils): Perl's shasum, same file, same expected digest
+shasum -a 256 -c SHA256SUMS --ignore-missing
 \`\`\`
 
-Expected output is \`${info.filename}: OK\`. If it says \`FAILED\`, the file is not
-the artifact this release published; do not install it.
+Expected output is \`${info.filename}: OK\` from either tool. \`sha256sum\` is a GNU
+coreutils utility, not a POSIX one, and stock macOS does not ship it — hence the
+second line. If a check says \`FAILED\`, the file is not the artifact this release
+published; do not install it.
 
 ## Install offline
 

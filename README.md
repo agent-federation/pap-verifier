@@ -89,10 +89,17 @@ and notes stating what the release does and does not establish. Verify it offlin
 with nothing fetched:
 
 ```bash
+# Linux, WSL, or macOS with coreutils (brew install coreutils):
 sha256sum -c SHA256SUMS --ignore-missing   # -> <name>.tgz: OK
+# stock macOS has no sha256sum; Perl's shasum is the same check:
+shasum -a 256 -c SHA256SUMS --ignore-missing
+
 npm install --global ./<name>.tgz          # no network, no Bun, Node only
 pap --version
 ```
+
+`sha256sum` is a GNU coreutils utility, not POSIX — hence the `shasum` line for a
+stock macOS.
 
 `pap --version` prints the `implementationDigest` recorded in the same notes. A
 file that does not match the checksum is not the published artifact: both

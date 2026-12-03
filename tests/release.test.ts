@@ -181,6 +181,54 @@ test("verification accepts the relative paths a user standing in release/ would 
   assert.match(refused.stderr, /checksum mismatch/);
 });
 
+test("an unknown mode is a usage error, never the write path", { timeout: 120_000 }, () => {
+  // A typo in a verification command (`--verfiy`) used to fall through to
+  // artifact generation: it rebuilt the release, wrote release/, and exited 0
+  // while the user believed a checksum had been checked.
+  const releaseBefore = existsSync(RELEASE);
+  for (const bad of ["--verfiy", "--check", "--write-force", "-x", "verify"]) {
+    const result = spawnSync(
+      "bun",
+      [path.join(root, "scripts", "release-artifacts.ts"), bad, "some.tgz"],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", HOME: tempDir("m-"), CI: "1" },
+      },
+    );
+    assert.equal(result.status, 64, `${bad} must be a usage error, got ${result.status}`);
+    assert.match(result.stderr, /unknown mode/);
+    assert.doesNotMatch(result.stdout, /pap release: pap-v/, `${bad} must not produce a release`);
+  }
+  assert.equal(existsSync(RELEASE), releaseBefore, "no release was written by a rejected mode");
+  // And the documented modes still work.
+  const written = run("--write", []);
+  assert.equal(written.status, 0, written.stderr);
+});
+
+test("the notes give a verification command for stock macOS, which has no sha256sum", {
+  timeout: 180_000,
+}, () => {
+  // `sha256sum` is a GNU coreutils utility, not POSIX, and macOS ships `shasum`
+  // instead. The notes must carry both, or a macOS user is told to run a command
+  // that does not exist on their machine.
+  const prepared = run("--write", []);
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const notes = readFileSync(path.join(RELEASE, "RELEASE-NOTES.md"), "utf8");
+  assert.match(notes, /sha256sum -c SHA256SUMS/);
+  assert.match(notes, /shasum -a 256 -c SHA256SUMS/, "a stock macOS has no sha256sum");
+  assert.doesNotMatch(notes, /\bPOSIX\b.*sha256sum|sha256sum.*\bPOSIX\b/, "sha256sum is not POSIX");
+
+  // The fallback is real: it passes on the published file, from the same directory.
+  const tarball = publishedArtifact(sumsAt(RELEASE));
+  const fallback = spawnSync("shasum", ["-a", "256", "-c", "SHA256SUMS", "--ignore-missing"], {
+    cwd: RELEASE,
+    encoding: "utf8",
+  });
+  assert.equal(fallback.status, 0, `${tarball}: ${fallback.stdout}${fallback.stderr}`);
+  assert.match(fallback.stdout, /: OK/);
+});
+
 test("checksum lines parse in both the text and the binary separator forms", () => {
   // `sha256sum` writes `<sum>  <name>` and accepts `<sum> *<name>`; a parser that
   // splits on one exact spacing reads the binary form as a missing filename.

@@ -254,8 +254,11 @@ the artifact installs and runs from a tarball under Node alone.
 
 `./scripts/release-verify` is **repository tooling** and needs Bun, like the rest
 of `scripts/`. It is not what a consumer runs: the published instructions are
-POSIX `sha256sum -c` plus `npm install`, which need only Node. Do not present the
-wrapper as the user-facing check.
+`sha256sum -c` (GNU coreutils) or `shasum -a 256 -c` (stock macOS) plus
+`npm install`, which need only Node. Neither `sha256sum` nor the wrapper is
+POSIX: `sha256sum` is a coreutils utility, and the notes give the `shasum`
+equivalent because a stock macOS has no `sha256sum`. Do not present the wrapper
+as the user-facing check.
 
 ## What not to do
 
