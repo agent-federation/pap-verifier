@@ -257,8 +257,12 @@ The archive keeps the corpus **exactly**, including `F23-symlink`: a copy that
 dereferenced it would ship a corpus where the symlink fixture tests nothing.
 It also reproduces — sorted entries, fixed mtime, zeroed ownership, GNU tar
 required and checked — so the same tree always yields the same bytes.
-`tests/conformance-inputs.test.ts` proves all of that, and runs the corpus from
-the extracted archive against the verifier installed from the tarball.
+`tests/conformance-inputs.test.ts` proves all of that — and one test does the
+full artifact-only run in a temporary directory: it packs the verifier, builds
+the archive, extracts the corpus, installs the tarball into a separate prefix and
+runs every case of the **extracted** corpus against the **installed** verifier,
+with nothing from this checkout on the path. That is the release promise, and it
+is now a CI gate rather than something recorded once by hand.
 
 The tarball's SHA-256 is what a user pins and checks offline (RFC §9.1.1). The
 `implementationDigest` recorded in the notes answers a different question — which

@@ -2,7 +2,15 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
@@ -42,6 +50,23 @@ function verifyChecksums(file: string, cwd: string): ReturnType<typeof spawnSync
     return spawnSync("shasum", ["-a", "256", "-c", file], { cwd, encoding: "utf8" });
   }
   return gnu;
+}
+
+/**
+ * The directory holding Node, and nothing else. The suite runs under Bun, but the
+ * release artifact targets Node — and its shebang is `#!/usr/bin/env node`, so
+ * the PATH a consumer has must contain node. `process.execPath` is *this*
+ * interpreter (bun), which is the wrong answer here.
+ */
+function nodeDir(): string {
+  const found = spawnSync(
+    "node",
+    ["-e", "process.stdout.write(require('node:path').dirname(process.execPath))"],
+    { encoding: "utf8" },
+  );
+  ran(found, "node");
+  assert.equal(found.status, 0, "the release artifact targets Node; a test run needs Node on PATH");
+  return found.stdout.trim();
 }
 
 /** A spawn that never started says nothing useful in stdout/stderr: report `error`. */
@@ -202,6 +227,88 @@ test("the corpus in the archive is what the repository's own conformance suite r
     })
     .map((file) => file.path);
   assert.deepEqual(drifted, [], "every published input must match the tree it was built from");
+});
+
+test("the two published artifacts work together with no checkout in reach", {
+  timeout: 300_000,
+}, () => {
+  // The release promise, and until now only a manual result: an implementer
+  // takes the conformance archive and the npm tarball and works from them alone.
+  // Everything below happens in a temporary directory; the only thing read from
+  // this repository is the two files the release itself publishes.
+  const work = tempDir("conf-artifact-only-");
+  const verifierTarball = path.join(work, "verifier.tgz");
+  const conformanceArchive = path.join(work, "conformance.tar.gz");
+
+  // The npm tarball, packed exactly as the release packs it.
+  const packed = spawnSync("npm", ["pack", "--pack-destination", work, "--json"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "", HOME: work, CI: "1" },
+  });
+  ran(packed, "npm pack");
+  assert.equal(packed.status, 0, packed.stderr);
+  const [info] = JSON.parse(packed.stdout) as { filename: string }[];
+  renameSync(path.join(work, info!.filename), verifierTarball);
+
+  // The conformance archive, built and copied out of `release/`.
+  const built = buildInputs();
+  copyFileSync(built.archive, conformanceArchive);
+
+  const corpus = path.join(work, "corpus");
+  const installed = path.join(work, "installed");
+  mkdirSync(corpus, { recursive: true });
+  mkdirSync(installed, { recursive: true });
+
+  const extract = spawnSync("tar", ["-xzf", conformanceArchive, "-C", corpus], {
+    encoding: "utf8",
+  });
+  ran(extract, "tar");
+  assert.equal(extract.status, 0, extract.stderr);
+
+  const install = spawnSync(
+    "npm",
+    ["install", "--prefix", installed, "--no-save", `./${path.basename(verifierTarball)}`],
+    {
+      cwd: work,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", HOME: work, CI: "1" },
+    },
+  );
+  ran(install, "npm install");
+  assert.equal(install.status, 0, install.stderr);
+
+  const pap = path.join(installed, "node_modules", ".bin", "pap");
+  assert.ok(existsSync(pap), "the tarball must install a `pap` executable");
+
+  // Run every case from the *extracted* corpus, in its own directory, with an
+  // environment that has no repository on it.
+  const cases = JSON.parse(
+    readFileSync(path.join(corpus, "fixtures", "pap-v0.1", "cases.json"), "utf8"),
+  ) as { cases: { caseId: string; command: string[]; expect: { exitCode: number } }[] };
+  const mismatches: string[] = [];
+  for (const entry of cases.cases) {
+    const caseDir = path.join(corpus, "fixtures", "pap-v0.1", entry.caseId);
+    const run = spawnSync(pap, entry.command, {
+      cwd: caseDir,
+      encoding: "utf8",
+      env: { PATH: nodeDir(), HOME: work, TMPDIR: work },
+    });
+    if (run.status !== entry.expect.exitCode) {
+      mismatches.push(
+        `${entry.caseId}: exit ${run.status} != ${entry.expect.exitCode} (${run.stderr.trim()})`,
+      );
+    }
+  }
+  assert.deepEqual(mismatches, [], "the published corpus and the published verifier must agree");
+  assert.ok(cases.cases.length > 80, `the corpus ran ${cases.cases.length} cases`);
+
+  // And the symlink case really exercised the symlink in the extracted copy.
+  const link = path.join(corpus, "fixtures", "pap-v0.1", "F23-symlink", "artifacts", "link.md");
+  assert.equal(
+    spawnSync("readlink", [link], { encoding: "utf8" }).stdout.trim(),
+    "../../outside-target.md",
+  );
 });
 
 test("the release publishes the conformance inputs beside the verifier, each with a checksum", {
