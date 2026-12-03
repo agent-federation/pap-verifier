@@ -27,7 +27,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -165,6 +165,30 @@ renameSync(staged, path.join(outDir, info.filename));
 rmSync(staging, { recursive: true, force: true });
 writeFileSync(path.join(outDir, "SHA256SUMS"), `${digest}  ${info.filename}\n`, "utf8");
 
+// The conformance inputs are the release's second artifact (RFC §13.7;
+// ODR-PAP-007 §6.4): the §12 corpus, the Appendix E vectors, the case lists and
+// the schemas, for an independent implementer. They are 5 MB of inert data, so
+// they live beside the npm tarball rather than inside it — and each has its own
+// checksum, which is what "checksums for every artifact" requires.
+const conformance = spawnSync("bun", [path.join(repoRoot, "scripts", "conformance-inputs.ts")], {
+  cwd: repoRoot,
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "inherit"],
+});
+if (conformance.status !== 0) {
+  process.stderr.write(conformance.stdout ?? "");
+  process.stderr.write("pap release: the conformance inputs were not built\n");
+  process.exit(1);
+}
+const conformanceArchive = path.join(outDir, `pap-v${manifest.version}-conformance-inputs.tar.gz`);
+const conformanceSum = sha256(conformanceArchive);
+if (
+  !readFileSync(path.join(outDir, "CONFORMANCE-INPUTS.sha256"), "utf8").startsWith(conformanceSum)
+) {
+  process.stderr.write("pap release: the conformance checksum does not match its archive\n");
+  process.exit(1);
+}
+
 // The artifact's own value, read from the file, not from a build log: if the
 // tarball is what shipped, this is what a report will say.
 const version = execFileSync("node", [path.join(repoRoot, "dist", "node-entry.js"), "--version"], {
@@ -188,6 +212,21 @@ Independent verifier for Portable Assurance Package (PAP) v0.1.
 | Size | ${info.size} bytes packed, ${info.entryCount} files |
 | \`implementationDigest\` | \`${implementationDigest}\` |
 
+Two artifacts are published in this release. The second one is for people who
+implement PAP, not for people who run the verifier:
+
+| Conformance inputs | \`pap-v${manifest.version}-conformance-inputs.tar.gz\` |
+| SHA-256 | \`${conformanceSum}\` |
+| Contents | the §12 corpus (fixtures and case lists), the Appendix E vectors and the normative schemas |
+| Manifest | \`CONFORMANCE-MANIFEST.json\`, one SHA-256 per input file |
+
+They are separate on purpose: an implementer needs the corpus, a consumer of the
+verifier does not, and bundling 5 MB of test data into every \`npm install\` would
+charge the second for the first (RFC §13.7 lists them as their own tagged,
+checksummed artifacts). The archive preserves the corpus exactly — including the
+symlink that is itself the F23 fixture — and is built reproducibly, so the same
+tree yields the same bytes.
+
 ## What this artifact is
 
 The verifier as compiled JavaScript, plus the normative schemas as release
@@ -205,6 +244,9 @@ involved:
 \`\`\`bash
 curl -LO <release-url>/${info.filename}
 curl -LO <release-url>/SHA256SUMS
+# if you are implementing PAP rather than running the verifier:
+curl -LO <release-url>/pap-v${manifest.version}-conformance-inputs.tar.gz
+curl -LO <release-url>/CONFORMANCE-INPUTS.sha256
 
 # GNU coreutils (Linux, WSL, \`brew install coreutils\` on macOS):
 sha256sum -c SHA256SUMS --ignore-missing
