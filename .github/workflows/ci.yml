@@ -75,7 +75,13 @@ jobs:
         run: |
           set -euo pipefail
           node --version
+          # The seed a clean checkout compiles with must never survive a build:
+          # `bun run build` above has already replaced it with the digest of the
+          # dist/ it produced. Assert that, rather than trusting the date.
           node dist/node-entry.js --version
+          if node dist/node-entry.js --version | grep -q "sha256:0\{64\}"; then
+            echo "the build left the seed implementationDigest in place"; exit 1
+          fi
           bun test tests/package-smoke.test.ts
 
       # The whole suite, including the conformance corpus, the hostile-input

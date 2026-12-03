@@ -15,5 +15,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "bin/pap"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts", "bin/pap"]
 }
