@@ -51,7 +51,10 @@ function nodeDir(): string {
 let packedOnce: Promise<Packed> | undefined;
 
 function packed(): Promise<Packed> {
-  packedOnce ??= Promise.resolve(packOnce());
+  // `??=` never assigns when the expression throws, so a failing pack would be
+  // retried — a full build each time — once per test. Wrap it so the first
+  // failure is the one every test sees.
+  packedOnce ??= (async () => packOnce())();
   return packedOnce;
 }
 
@@ -141,6 +144,29 @@ test(
         file.startsWith("schemas/");
       assert.ok(allowed, `${file} is not in the release allowlist`);
     }
+  },
+);
+
+test(
+  "the published engines require Node only, because the artifact needs no Bun",
+  SLOW,
+  async () => {
+    const artifact = await packed();
+    // A Bun engine requirement in the published manifest makes pnpm and
+    // `engine-strict` npm refuse to install the verifier on a machine that has
+    // everything it actually needs. Bun is a development runtime; the artifact
+    // was just proven to run under Node alone.
+    const installed = spawnSync("tar", ["-xzOf", artifact.tarball, "package/package.json"], {
+      encoding: "utf8",
+    });
+    assert.equal(installed.status, 0, installed.stderr);
+    const published = JSON.parse(installed.stdout) as { engines?: Record<string, string> };
+    assert.deepEqual(
+      Object.keys(published.engines ?? {}),
+      ["node"],
+      "the published engines must name Node and nothing else",
+    );
+    assert.match(published.engines!.node!, /^>=?\d+/);
   },
 );
 
