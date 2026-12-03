@@ -1,7 +1,15 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
@@ -48,13 +56,22 @@ function nodeDir(): string {
  * and four ~220 MB tree copies, which is both slow and enough to exhaust `/tmp`
  * on a small runner.
  */
-let packedOnce: Promise<Packed> | undefined;
+// `packOnce` is synchronous — sync fs calls and `spawnSync` — so the cache is a
+// plain value, not a promise. It remembers the failure too: `??=` would retry a
+// throwing right-hand side once per test, which is a full build each time.
+let packedOnce: Packed | undefined;
+let packFailure: unknown;
 
-function packed(): Promise<Packed> {
-  // `??=` never assigns when the expression throws, so a failing pack would be
-  // retried — a full build each time — once per test. Wrap it so the first
-  // failure is the one every test sees.
-  packedOnce ??= (async () => packOnce())();
+function packed(): Packed {
+  if (packFailure !== undefined) throw packFailure;
+  if (packedOnce === undefined) {
+    try {
+      packedOnce = packOnce();
+    } catch (error) {
+      packFailure = error;
+      throw error;
+    }
+  }
   return packedOnce;
 }
 
@@ -106,7 +123,7 @@ test(
   "the tarball contains the artifact and the published inputs, and nothing else",
   SLOW,
   async () => {
-    const artifact = await packed();
+    const artifact = packed();
     const files = artifact.files.map((file) => file.replace(/^package\//, ""));
 
     for (const required of ["package.json", "README.md", "LICENSE", "dist/node-entry.js"]) {
@@ -147,31 +164,54 @@ test(
   },
 );
 
-test(
-  "the published engines require Node only, because the artifact needs no Bun",
-  SLOW,
-  async () => {
-    const artifact = await packed();
-    // A Bun engine requirement in the published manifest makes pnpm and
-    // `engine-strict` npm refuse to install the verifier on a machine that has
-    // everything it actually needs. Bun is a development runtime; the artifact
-    // was just proven to run under Node alone.
-    const installed = spawnSync("tar", ["-xzOf", artifact.tarball, "package/package.json"], {
-      encoding: "utf8",
-    });
-    assert.equal(installed.status, 0, installed.stderr);
-    const published = JSON.parse(installed.stdout) as { engines?: Record<string, string> };
-    assert.deepEqual(
-      Object.keys(published.engines ?? {}),
-      ["node"],
-      "the published engines must name Node and nothing else",
-    );
-    assert.match(published.engines!.node!, /^>=?\d+/);
-  },
-);
+test("the pack copy needs no mkdir: cpSync creates the destination, files or dirs", () => {
+  // Gemini flagged the copy loop as an ENOENT hazard, on the reading that a file
+  // entry copied before a directory would fail because `copy/` does not exist
+  // yet. It does not: `cpSync` creates missing parents for both a file and a
+  // recursive directory copy, in Node and in Bun. Pinned so the rejection of
+  // that finding stays checkable instead of resting on a reply.
+  const work = tempDir("cp-missing-parent-");
+  writeFileSync(path.join(work, "a.txt"), "a", "utf8");
+  mkdirSync(path.join(work, "dir"));
+  writeFileSync(path.join(work, "dir", "b.txt"), "b", "utf8");
+  const target = path.join(work, "copy", "does", "not", "exist");
 
-test("the installed package runs `pap` without the checkout, without Bun", SLOW, async () => {
-  const artifact = await packed();
+  cpSync(path.join(work, "a.txt"), path.join(target, "a.txt"));
+  assert.equal(readFileSync(path.join(target, "a.txt"), "utf8"), "a");
+  cpSync(path.join(work, "dir"), path.join(target, "dir"), { recursive: true });
+  assert.equal(readFileSync(path.join(target, "dir", "b.txt"), "utf8"), "b");
+});
+
+test("a failing pack is not retried once per test", () => {
+  // `??=` does not assign when its right-hand side throws, so an earlier
+  // version re-ran the whole build for every test after a failure. The cache
+  // now stores the failure.
+  const source = readFileSync(new URL(import.meta.url), "utf8");
+  assert.doesNotMatch(source, /\?\?=\s*\(?async/);
+  assert.match(source, /if \(packFailure !== undefined\) throw packFailure;/);
+});
+
+test("the published engines require Node only, because the artifact needs no Bun", SLOW, () => {
+  const artifact = packed();
+  // A Bun engine requirement in the published manifest makes pnpm and
+  // `engine-strict` npm refuse to install the verifier on a machine that has
+  // everything it actually needs. Bun is a development runtime; the artifact
+  // was just proven to run under Node alone.
+  const installed = spawnSync("tar", ["-xzOf", artifact.tarball, "package/package.json"], {
+    encoding: "utf8",
+  });
+  assert.equal(installed.status, 0, installed.stderr);
+  const published = JSON.parse(installed.stdout) as { engines?: Record<string, string> };
+  assert.deepEqual(
+    Object.keys(published.engines ?? {}),
+    ["node"],
+    "the published engines must name Node and nothing else",
+  );
+  assert.match(published.engines!.node!, /^>=?\d+/);
+});
+
+test("the installed package runs `pap` without the checkout, without Bun", SLOW, () => {
+  const artifact = packed();
   const prefix = install(artifact.tarball);
 
   const bin = path.join(prefix, "node_modules", ".bin", "pap");
@@ -202,8 +242,8 @@ test("the installed package runs `pap` without the checkout, without Bun", SLOW,
   assert.equal(version.stderr, "");
 });
 
-test("the installed package exposes the schemas and no library surface", SLOW, async () => {
-  const artifact = await packed();
+test("the installed package exposes the schemas and no library surface", SLOW, () => {
+  const artifact = packed();
   const prefix = install(artifact.tarball);
   // Inside the prefix, so `node_modules` resolves up the tree the way a
   // consumer's own project directory would.
@@ -258,8 +298,8 @@ test("the installed package exposes the schemas and no library surface", SLOW, a
   );
 });
 
-test("the installed package verifies a package it was not built next to", SLOW, async () => {
-  const artifact = await packed();
+test("the installed package verifies a package it was not built next to", SLOW, () => {
+  const artifact = packed();
   const prefix = install(artifact.tarball);
 
   // Copy a fixture out of this checkout and run against the copy: nothing the
