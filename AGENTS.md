@@ -39,13 +39,25 @@ bun run format                  # apply Biome formatting
 bun run format:check            # Biome formatting only
 bun run test                    # the whole suite
 bun run pap -- verify <PACKAGE> # the verifier CLI, from the checkout
-bun bin/pap verify <PACKAGE>    # the executable entry point
+bun bin/pap verify <PACKAGE>    # the development entry point (Bun)
+bun run build                   # compile src/ to the Node-compatible dist/
+node dist/node-entry.js --version   # the release entry point (Node)
 ```
 
 CI (`.github/workflows/ci.yml`, job `check`) runs, in this order:
-`bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`,
-`bun run format:check`, `bun run test`. All steps must be green before a pull
-request can land.
+`bun install --frozen-lockfile`, `bun run audit`, `bun run typecheck`,
+`bun run lint`, `bun run format:check`, `bun run build`, then
+`bun test tests/package-smoke.test.ts`, then `bun run test`. All must be green
+before a pull request can land.
+
+**Two runtimes, one behaviour.** `src/` is the library; `bin/pap` is the
+development entry point under Bun, and `src/node-entry.ts` compiles to
+`dist/node-entry.js`, the release entry point under Node. `dist/` is built, never
+committed, and the build is `tsconfig.build.json` (`tsc`, `rootDir: src`). A change
+to error handling or argument preprocessing in one entry point must be made in
+the other: `tests/package-smoke.test.ts` compares the packaged CLI's exit codes
+against the corpus, but it cannot notice that the two entry modules disagree
+about something the corpus does not reach.
 
 Run one suite while iterating: `bun test tests/conformance.test.ts`.
 
@@ -57,7 +69,12 @@ Run one suite while iterating: `bun test tests/conformance.test.ts`.
   (Appendix B), `signatures.ts` (DSSE/Ed25519), `state.ts`, `report.ts`,
   `inspect.ts`, `explain.ts`, `text.ts`, `time.ts`, `types.ts`, `version.ts`, and
   `verify/` (the verification state machine and package loading).
-- `bin/pap` — the executable entry point (Bun shebang, imports `../src/cli.ts`).
+- `bin/pap` — the development entry point (Bun shebang, imports `../src/cli.ts`).
+- `src/node-entry.ts` — the release entry point; compiles to `dist/node-entry.js`
+  with a `#!/usr/bin/env node` shebang. `dist/` is the release artifact.
+- `tests/package-smoke.test.ts` — runs the built `dist/` under **Node** from
+  outside the checkout: shebang, self-contained imports, `--version`, a package
+  copied out of the tree, and the corpus exit codes.
 - `schemas/` — the normative Appendix C/B/A JSON Schemas for the report,
   inspection, explanation, manifest, claim files and trust policy.
 - `fixtures/pap-v0.1/` — the RFC §12 conformance corpus: `base/` (the Appendix F

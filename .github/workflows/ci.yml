@@ -52,6 +52,23 @@ jobs:
           bun run lint
           bun run format:check
 
+      # The Node-compatible release build (ODR-PAP-010 §2.2). `bun run test`
+      # builds it again through its pretest hook, so this step is what makes a
+      # build failure legible as a build failure rather than a test timeout.
+      - name: Build the Node-compatible dist
+        run: bun run build
+
+      # The compiled entry point must actually run where a release runs: Node,
+      # not Bun. `tests/package-smoke.test.ts` runs `node dist/node-entry.js`
+      # from outside the checkout against an out-of-tree fixture copy, and fails
+      # on a Bun shebang, a non-`node:` import, or a divergent exit code.
+      - name: Smoke-test the packaged CLI under Node
+        run: |
+          set -euo pipefail
+          node --version
+          node dist/node-entry.js --version
+          bun test tests/package-smoke.test.ts
+
       # The whole suite, including the conformance corpus, the hostile-input
       # suites and the import-boundary check. tests/boundary.test.ts is the
       # machine check for the RFC §9.1 guarantee that the verifier has no

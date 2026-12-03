@@ -2,3 +2,9 @@ node_modules/
 coverage/
 *.log
 .DS_Store
+
+# The compiled release artifact; built by `bun run build`, never committed.
+dist/
+
+# Local agent worktrees.
+.agents/
