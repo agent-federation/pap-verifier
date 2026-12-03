@@ -12,6 +12,9 @@
     "type": "git",
     "url": "git+https://github.com/agent-federation/pap-verifier.git"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "pap": "dist/node-entry.js"
   },

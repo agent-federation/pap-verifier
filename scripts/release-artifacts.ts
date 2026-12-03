@@ -35,6 +35,7 @@ const manifest = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "u
   version: string;
   private?: boolean;
   bin?: Record<string, string>;
+  engines?: { node?: string };
 };
 const outDir = path.join(repoRoot, "release");
 const tag = `pap-v${manifest.version}`;
@@ -168,7 +169,7 @@ Independent verifier for Portable Assurance Package (PAP) v0.1.
 The verifier as compiled JavaScript, plus the normative schemas as release
 inputs (ODR-PAP-007 §6.4). It imports only \`node:\` built-ins and its own
 modules: no producer, no network, no code from the package under verification
-it executes. It needs Node ${JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")).engines?.node ?? ">=20"} and nothing else — neither Bun nor any
+it executes. It needs Node ${manifest.engines?.node ?? ">=20"} and nothing else — neither Bun nor any
 runtime dependency.
 
 ## Verify the download offline

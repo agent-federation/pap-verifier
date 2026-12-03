@@ -22,6 +22,35 @@ after(cleanupTempDirs);
 
 const RELEASE = path.join(root, "release");
 
+/** One `SHA256SUMS` entry: the checksum, then the file it belongs to. */
+interface SumEntry {
+  checksum: string;
+  file: string;
+}
+
+/**
+ * Parse `SHA256SUMS` the way `sha256sum` writes and `sha256sum -c` reads it:
+ * `<64 hex><space><space or *><name>`. Both the text (`  `) and binary (` *`)
+ * separators are legal, so the parser must not assume one exact spacing — the
+ * release's own verifier splits on `\s+\*?` for the same reason.
+ */
+function sumsAt(dir: string): SumEntry[] {
+  return readFileSync(path.join(dir, "SHA256SUMS"), "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !line.startsWith("#"))
+    .map((line) => {
+      const match = /^([0-9a-f]{64})[\s]+\*?(\S.*)$/.exec(line);
+      assert.ok(match, `not a sha256sum line: ${JSON.stringify(line)}`);
+      return { checksum: match![1]!, file: match![2]! };
+    });
+}
+
+/** The single artifact a release publishes; more than one would be a new decision. */
+function publishedArtifact(entries: SumEntry[]): string {
+  assert.equal(entries.length, 1, "a release publishes exactly one artifact");
+  return entries[0]!.file;
+}
+
 /**
  * Run the release tooling the way a person does: `--write` runs the script that
  * produces the evidence, `--verify` runs the executable wrapper, whose whole
@@ -91,7 +120,7 @@ test("the documented offline check passes on the published file and fails on a m
 }, () => {
   const prepared = run("--write", []);
   assert.equal(prepared.status, 0, prepared.stderr);
-  const sums = readFileSync(path.join(RELEASE, "SHA256SUMS"), "utf8").trim().split(" ")[2]!;
+  const sums = publishedArtifact(sumsAt(RELEASE));
 
   // `sha256sum -c` is what the notes tell a user to run; run exactly that.
   const ok = spawnSync("sha256sum", ["-c", "SHA256SUMS", "--ignore-missing"], {
@@ -128,7 +157,7 @@ test("verification accepts the relative paths a user standing in release/ would 
   // documented entry point is the executable wrapper; this is what it is for.
   const prepared = run("--write", []);
   assert.equal(prepared.status, 0, prepared.stderr);
-  const tarball = readFileSync(path.join(RELEASE, "SHA256SUMS"), "utf8").trim().split(" ")[2]!;
+  const tarball = publishedArtifact(sumsAt(RELEASE));
 
   // Run from `release/`, which is *not* the package root: if the wrapper fails
   // to capture the caller's directory, the path resolves against the root and
@@ -150,6 +179,25 @@ test("verification accepts the relative paths a user standing in release/ would 
   const refused = run("--verify", [tarball, "SHA256SUMS"], tampered);
   assert.equal(refused.status, 1, "a modified file must still be refused");
   assert.match(refused.stderr, /checksum mismatch/);
+});
+
+test("checksum lines parse in both the text and the binary separator forms", () => {
+  // `sha256sum` writes `<sum>  <name>` and accepts `<sum> *<name>`; a parser that
+  // splits on one exact spacing reads the binary form as a missing filename.
+  const checksum = "a".repeat(64);
+  const work = tempDir("sums-forms-");
+  for (const [label, separator] of [
+    ["text", "  "],
+    ["binary", " *"],
+  ] as const) {
+    writeFileSync(path.join(work, "SHA256SUMS"), `${checksum}${separator}artifact.tgz\n`, "utf8");
+    const [entry] = sumsAt(work);
+    assert.equal(entry?.checksum, checksum, `${label}: checksum`);
+    assert.equal(entry?.file, "artifact.tgz", `${label}: filename`);
+  }
+  // And a line that is not a checksum is refused rather than silently skipped.
+  writeFileSync(path.join(work, "SHA256SUMS"), "not-a-checksum  artifact.tgz\n", "utf8");
+  assert.throws(() => sumsAt(work), /not a sha256sum line/);
 });
 
 test("the release refuses to run while the package is private", { timeout: 60_000 }, () => {
