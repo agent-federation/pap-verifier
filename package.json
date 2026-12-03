@@ -1,0 +1,29 @@
+{
+  "name": "@agent-federation/pap-verifier",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "description": "Independent verifier for Portable Assurance Package (PAP) v0.1 — verifies a package offline against the RFC §4–§12 contract, with no producer, service or network dependency",
+  "bin": {
+    "pap": "bin/pap"
+  },
+  "scripts": {
+    "pap": "bun src/cli.ts",
+    "test": "bun test tests",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6",
+    "@types/node": "^22.7.5",
+    "ajv": "^8.17.1",
+    "typescript": "^5.6.3"
+  }
+}

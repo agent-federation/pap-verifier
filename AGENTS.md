@@ -1,0 +1,170 @@
+# AGENTS.md
+
+Repository instructions for anyone changing this repository — human or automated
+agent. English only. Read this before your first change.
+
+## What this repository is
+
+`pap-verifier` is the independent verifier for **Portable Assurance Package
+(PAP) v0.1**, extracted from
+[`contract-builder`](https://github.com/agent-federation/contract-builder) under
+[ODR-PAP-007 §6](https://github.com/agent-federation/contract-builder/blob/main/docs/decisions/ODR-PAP-007-pap-verifier-packaging.md)
+and
+[ODR-PAP-010 §2.3](https://github.com/agent-federation/contract-builder/blob/main/docs/decisions/ODR-PAP-010-t3-split-and-release-authorization.md).
+RFC §9.1 requires the verifier to be a separate open-source project; this
+repository is that project.
+
+The format is defined by the PAP RFC in `contract-builder`. This repository
+implements the reference verifier: it imports only `node:` built-ins and its own
+modules, never imports a producer, never executes package-supplied code and never
+opens a network socket. **The import boundary is a contract, not a convention**:
+[`tests/boundary.test.ts`](tests/boundary.test.ts) reads the import graph from the
+TypeScript syntax tree and fails on any specifier outside `node:` and `src/`.
+
+The CLI surface, the report schema and the exit-code contract are RFC §9. They
+are **frozen**: a change to them is a change to the published contract and needs
+its own reviewed pull request, a conformance-corpus update and the RFC/ODR record
+in `contract-builder`.
+
+## Commands
+
+Requires Bun 1.4+; `packageManager` pins `bun@1.4.2`, which is also the CI
+version. Run everything from the repository root.
+
+```bash
+bun install --frozen-lockfile   # install exactly what bun.lock declares
+bun run typecheck               # tsc --noEmit
+bun run lint                    # Biome lint + format check
+bun run format                  # apply Biome formatting
+bun run format:check            # Biome formatting only
+bun run test                    # the whole suite
+bun run pap -- verify <PACKAGE> # the verifier CLI, from the checkout
+bun bin/pap verify <PACKAGE>    # the executable entry point
+```
+
+CI (`.github/workflows/ci.yml`, job `check`) runs, in this order:
+`bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`,
+`bun run format:check`, `bun run test`. All steps must be green before a pull
+request can land.
+
+Run one suite while iterating: `bun test tests/conformance.test.ts`.
+
+## Layout
+
+- `src/` — the verifier: `cli.ts` (argument parsing and exit codes), `decode.ts`
+  (package parsing, path safety, limits), `digest.ts` and `json.ts` (RFC §5
+  identities, I-JSON/JCS), `checks.ts` (the three §8 checks), `policy.ts`
+  (Appendix B), `signatures.ts` (DSSE/Ed25519), `state.ts`, `report.ts`,
+  `inspect.ts`, `explain.ts`, `text.ts`, `time.ts`, `types.ts`, `version.ts`, and
+  `verify/` (the verification state machine and package loading).
+- `bin/pap` — the executable entry point (Bun shebang, imports `../src/cli.ts`).
+- `schemas/` — the normative Appendix C/B/A JSON Schemas for the report,
+  inspection, explanation, manifest, claim files and trust policy.
+- `fixtures/pap-v0.1/` — the RFC §12 conformance corpus: `base/` (the Appendix F
+  package), one static package per case `F01–F63` and `F65–F85` (`F64` is
+  intentionally absent — the IDs are stable labels, not a dense sequence),
+  `trust-policy/`, `signatures/`, `cases.json` and `requirements.json`.
+- `fixtures/vectors/` — the Appendix E identity vectors used by the vector tests.
+- `tests/` — the conformance harness, the hostile-input and rejection suites,
+  the branch, state and schema suites, and `boundary.test.ts` (the import
+  boundary above). `tests/support.ts` holds the shared CLI runner with the
+  producer-free sentinel `PATH`.
+
+## The conformance corpus is the oracle
+
+`fixtures/pap-v0.1/cases.json` plus `requirements.json` is what the verifier is
+held to. Every emitted diagnostic code and every RFC requirement `R1–R12` must map
+to a case — or to a focused unit test when a static package cannot reach the
+branch — and `tests/requirements.test.ts` fails when the map and the code
+disagree. Adding a diagnostic code without adding its corpus case (or its
+`unitOnlyCodes` entry with a reason) is an incomplete change.
+
+A **fixture or case change is a format change**, not a test fix. Do not edit a
+fixture to make a failing check pass; that trades a red test for a green one and
+moves the contract.
+
+## What must never change without its own decision
+
+- The **CLI surface** (RFC §9.2): commands, options, ordering rules, `--version`
+  and `--help` output.
+- The **exit-code contract** (RFC §9.7): `0/1/2/3/4` for verdicts, `64/70/74` for
+  usage, internal and I/O failures.
+- The **report schema** (`schemas/verification-report.schema.json`, RFC §9).
+- The **import boundary**: no producer, runtime or repository dependency.
+- **Verdict semantics**: a limit hit is `NOT_EVALUATED` with
+  `pap.package.limit-exceeded`, never `PASS`; unsupported, incomplete and
+  not-evaluated states stay explicit.
+
+## Pull request rules
+
+- Work on a branch named `<type>/<issue#>-<slug>`, where `<type>` is the
+  Conventional Commits type: for example `feat/2-dist-build`,
+  `fix/12-scan-depth`. Branch from up-to-date `main`; never commit directly to
+  `main`.
+- Subject line follows Conventional Commits. Pull request and issue bodies are in
+  English and state what changed and which command proved it (for example
+  `bun run test`, plus the byte-for-byte verdict comparison when a change can
+  affect output).
+- One concern per pull request. Aim for at most 400 changed lines, excluding
+  fixtures and generated artifacts. The move of the code out of
+  `contract-builder` was one mechanical move with no behavioural edit; keep that
+  property for any bulk change.
+- Open the pull request with the
+  [pull request template](.github/PULL_REQUEST_TEMPLATE.md). File issues with the
+  templates under `.github/ISSUE_TEMPLATE/`.
+
+## Merge policy
+
+- A **human merges every pull request.** The automated agent (`it-start`) pushes
+  branches and authors pull requests; it never merges and never enables
+  auto-merge. This is enforced by branch protection, not only by this paragraph.
+- `main` is protected: the `check` job must pass, the branch must be up to date,
+  and the pull request needs one approving Code Owner review and resolved
+  conversations. `CODEOWNERS` assigns every path to the maintainer, so an
+  approval from the automation account cannot satisfy the review requirement.
+- **Every code pull request needs an independent-family pre-review** before merge:
+  a different model family from the implementer, recorded in the pull request
+  with the reviewer, the reviewed head SHA, the findings and their dispositions.
+  The recipe is
+  [pre-review.md](https://github.com/agent-federation/contract-builder/blob/main/docs/agents/pre-review.md)
+  (ODR-PROC-002). The review is advisory: CI, the Code Owner review and the human
+  merge remain the gates.
+- Never force-push a branch under review without a fresh pre-review against the
+  new head.
+
+## Releases
+
+**Do not publish.** No npm publish, no GitHub release and no `pap-vX.Y.Z` tag is
+authorized from this repository yet.
+
+Because no release exists, `package.json` is deliberately **not** release-shaped yet: it is
+`private: true` and has no `repository`, `exports` or `files`. The release pull request
+([#2](https://github.com/agent-federation/pap-verifier/issues/2)) adds all four together with the
+`dist/` build, the Node shebang and the `files` allowlist (`dist/`, `schemas/`, `README.md`,
+`LICENSE`) — do not add them piecemeal, and do not flip `private` before that PR. ODR-PAP-010 authorizes the split (§3 item 1)
+and the T2 build model (§3 item 2), but the first public release is a **maintainer
+action** (§3, last paragraph; §4). The release channel is npm
+(`@agent-federation/pap-verifier`) plus GitHub Releases with `pap-vX.Y.Z` tags and
+published SHA-256 checksums (§2.1, §2.5).
+
+## What not to do
+
+- Do not import anything outside `node:` and `src/`. Do not add a runtime
+  dependency.
+- Do not weaken `tests/boundary.test.ts`, the schemas or the corpus to make a
+  failing check pass.
+- Do not reformat unrelated files or rewrite their line endings.
+- Do not add secrets, tokens or credentials to any file.
+- Do not hand-edit generated or published artifacts.
+- Do not claim RFC §9.1 conformance: the pinned artifact, published checksum and
+  offline install path are the T2 work, and no release exists yet.
+
+## Where the specification lives
+
+- The PAP RFC, its ODRs and the conformance evidence live in
+  [`contract-builder`](https://github.com/agent-federation/contract-builder):
+  `docs/architecture/portable-assurance-package-rfc.md` (normative),
+  `docs/decisions/` (ODR-PAP-00x), `docs/architecture/phase-2b-evidence.md` and
+  `docs/architecture/pipeline-evidence.md`.
+- The verifier's own record is [README.md](README.md) and the release issues in
+  this repository.
