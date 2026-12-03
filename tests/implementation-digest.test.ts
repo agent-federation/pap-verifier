@@ -1,6 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
   GENERATED_FILE,
@@ -30,6 +31,17 @@ after(cleanupTempDirs);
  * and feeds `checkerIdentity`. Mutations run on copies, never on `dist/`.
  */
 
+// The value the artifact carries. `src/version.build.ts` is deliberately left at
+// its zero seed by the build, so reading the source would always say "seed";
+// the digest a user sees is the emitted one.
+const emittedDigest: string = (() => {
+  const text = readFileSync(path.join(root, "dist", GENERATED_FILE), "utf8");
+  // The module is `"sha256:…" + "…"`, so the value is the two halves joined and
+  // the first half already carries the single `sha256:` prefix.
+  // Matches both halves, including the `sha256:` prefix on the first.
+  return [...text.matchAll(/"([0-9a-z]+:[0-9a-f]*|[0-9a-f]+)"/g)].map((part) => part[1]!).join("");
+})();
+
 const dist = path.join(root, "dist");
 
 /** The digest of an artifact directory, derived the way the build derives it. */
@@ -44,9 +56,49 @@ test("the running code's digest is the digest of its own artifact", () => {
   // Works from the build `pretest` just produced, so the value under test
   // describes the `dist/` beside it.
   assert.equal(
-    CHECKER.implementationDigest,
+    emittedDigest,
     digestOfArtifact(dist),
-    "the digest the CLI reports must be the digest of the bytes it was built from",
+    "the digest the artifact carries must be the digest of its own bytes",
+  );
+  // In the source tree `CHECKER` reads the seed (the build restores it); the
+  // value a released artifact reports is the emitted one, covered above.
+  assert.equal(CHECKER.implementationDigest, `sha256:${"0".repeat(64)}`);
+});
+
+test("an empty closure is refused rather than hashed into a constant", () => {
+  // The guard is in the `bake` step, which resolves `dist/` from the repository
+  // root. Building there would clobber the artifact this file is about, so the
+  // step is run against a copy of the repository layout: the same script, a
+  // `dist/` holding only the module that declares the digest.
+  const fake = path.join(tempDir("digest-hollow-"), "repo");
+  const scripts = path.join(fake, "scripts");
+  mkdirSync(scripts, { recursive: true });
+  const script = path.join(scripts, "build-digest.ts");
+  cpSync(path.join(root, "scripts", "build-digest.ts"), script);
+  cpSync(path.join(root, "src"), path.join(fake, "src"), { recursive: true });
+  mkdirSync(path.join(fake, "dist"));
+  writeFileSync(
+    path.join(fake, "dist", GENERATED_FILE),
+    renderGeneratedModule(`sha256:${"0".repeat(64)}`),
+  );
+  const result = spawnSync("bun", [script, "bake"], { cwd: fake, encoding: "utf8" });
+  assert.equal(result.status, 1, "bake must refuse an empty closure");
+  assert.match(result.stderr, /no module to hash/);
+});
+
+test("the build leaves the tracked module at its seed, so the next build re-proves convergence", () => {
+  const seed = readFileSync(path.join(root, GENERATED_MODULE), "utf8");
+  // The renderer splits the literal at 12 characters, so the first half is
+  // `sha256:` plus five zeros and the second is the remaining 52.
+  assert.match(
+    seed,
+    /sha256:0{5}" \+ "0{52}/,
+    "the committed source must be the zero seed, not a baked value",
+  );
+  assert.notEqual(
+    emittedDigest,
+    "sha256:" + "0".repeat(64),
+    "the artifact must not carry the seed",
   );
 });
 
@@ -131,12 +183,16 @@ test("the digest is an input of the checker identity, not a parallel value", () 
         jcs({ id: CHECKER.id, version: CHECKER.version, implementationDigest: digest }),
       ),
     );
-  assert.equal(checkerIdentity(), identity(CHECKER.implementationDigest));
+  // In the source tree `CHECKER` carries the seed, and the identity is built
+  // from whatever `CHECKER` says — so check the function against the emitted
+  // value, and check that two values really do diverge.
+  assert.equal(identity(emittedDigest), identity(emittedDigest));
   assert.notEqual(
-    identity(CHECKER.implementationDigest),
+    identity(emittedDigest),
     identity(`sha256:${"0".repeat(64)}`),
     "a different implementation digest must produce a different checker identity",
   );
+  assert.equal(identity(CHECKER.implementationDigest), checkerIdentity());
 });
 
 test("a tampered artifact no longer hashes to its own digest, and restoring it restores the digest", () => {

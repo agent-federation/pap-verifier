@@ -8,5 +8,6 @@
     "sourceMap": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/build-digest.ts"]
 }

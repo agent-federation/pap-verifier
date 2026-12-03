@@ -17,13 +17,17 @@
  * describes some other artifact. It exits non-zero instead.
  */
 
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { GENERATED_MODULE, renderGeneratedModule } from "../src/build-digest.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const MAX_PASSES = 3;
+
+/** The committed text of the tracked module: the same module, declaring zero. */
+const ZERO_SEED = renderGeneratedModule(`sha256:${"0".repeat(64)}`);
 
 function run(command: string, args: string[]): number {
   const result = spawnSync(command, args, { cwd: repoRoot, stdio: "inherit" });
@@ -60,6 +64,11 @@ for (let pass = 1; pass <= MAX_PASSES; pass += 1) {
   if (verify.status === 0) {
     process.stdout.write(verify.stdout);
     process.stdout.write(`pap build: fixed point at pass ${pass}/${MAX_PASSES}\n`);
+    // Leave the tracked source as the seed again. `dist/` carries the value and
+    // is what ships; `src/version.build.ts` must stay the thing a clean checkout
+    // starts from, or every later build begins at pass 1 with a baked value and
+    // the two-pass convergence is never exercised again.
+    writeFileSync(path.join(repoRoot, GENERATED_MODULE), ZERO_SEED, "utf8");
     process.exit(0);
   }
   if (pass === MAX_PASSES) {

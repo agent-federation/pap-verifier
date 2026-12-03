@@ -6,4 +6,4 @@
  * emit again until the two agreed. A hand edit makes the artifact disagree with
  * itself, and the build refuses that.
  */
-export const IMPLEMENTATION_DIGEST = "sha256:3c41d" + "f27f61c97072a96b3ace97c770171a149b6a82b03962e798e1c535da426";
+export const IMPLEMENTATION_DIGEST = "sha256:00000" + "00000000000000000000000000000000000000000000000000000000000";

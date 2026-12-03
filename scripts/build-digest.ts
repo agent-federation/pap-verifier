@@ -54,6 +54,12 @@ if (!existsSync(dist)) {
 // in the closure whose bytes the digest writes. Everything else under `dist/` is
 // covered, including `version.js`, which imports it.
 const files = closureHashes(dist, [GENERATED_FILE]);
+// An empty closure would make the digest a constant of `id` and `version` —
+// the failure mode this whole mechanism exists to remove. Refuse it here rather
+// than in a test that only sees a healthy artifact.
+if (files.length === 0) {
+  fail(["pap build: dist/ holds no module to hash — refusing to derive a digest from nothing"]);
+}
 const digest = implementationDigestOf(identityFromTypesFile(typesFile), files);
 
 if (mode === "bake") {
