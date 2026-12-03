@@ -173,8 +173,9 @@ runtime dependency.
 
 ## Verify the download offline
 
-The checksum below was computed from the file that was published. Check it
-before installing, with no network involved:
+The checksum above was computed from the packed artifact, which the maintainer
+publishes unchanged. Check the download before installing, with no network
+involved:
 
 \`\`\`bash
 curl -LO <release-url>/${info.filename}

@@ -252,6 +252,11 @@ with the documented `sha256sum -c`, and confirms both `sha256sum` and
 `./scripts/release-verify` reject a modified copy. `tests/package-install.test.ts` proves
 the artifact installs and runs from a tarball under Node alone.
 
+`./scripts/release-verify` is **repository tooling** and needs Bun, like the rest
+of `scripts/`. It is not what a consumer runs: the published instructions are
+POSIX `sha256sum -c` plus `npm install`, which need only Node. Do not present the
+wrapper as the user-facing check.
+
 ## What not to do
 
 - Do not import anything outside `node:` and `src/`. Do not add a runtime
