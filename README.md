@@ -55,7 +55,25 @@ bun run pap -- inspect <PACKAGE>
 bun run pap -- explain <PACKAGE> --check pap.check.digest-integrity/1
 bun run pap -- --version
 bun run pap -- --help
+
+# build the Node-compatible release artifact and check it under Node
+bun run build
+node dist/node-entry.js --version
 ```
+
+**`implementationDigest` is a build output, not a constant.** `bun run build`
+compiles `src/` to `dist/`, hashes every emitted module (RFC §5's
+`H("pap.implementation.v1", JCS({scheme, files, id, version}))`) and writes the
+result into `src/version.build.ts`, which `src/version.ts` takes its constant
+from. The build runs the derivation twice and stops unless hashing the emitted
+`dist/` reproduces the value that was compiled into it, so the artifact always
+carries the digest of its own bytes: change any shipped module and the value
+changes; rebuild unchanged and `dist/` is byte-identical. `bun run digest` and
+`bun run digest:verify` are the two steps, runnable on their own; a hand edit to
+`src/version.build.ts` is caught by `digest:verify`. The digest is excluded from
+cross-implementation comparison (RFC §13.6), which is why nothing in the corpus
+pins its value — but a trust policy may pin it (Appendix B), and then it names
+exactly one build.
 
 The CLI contract is RFC §9: `verify`, `inspect`, `explain`; exit codes
 `0/1/2/3/4` for the verdict and `64/70/74` for usage, internal and I/O failures.
@@ -80,6 +98,7 @@ same path.
 
 ```bash
 bun run test                # all suites: vectors, conformance corpus, hostile input, CLI
+bun run build               # tsc + the digest derivation (also run by `pretest`)
 bun run typecheck           # tsc --noEmit
 bun run lint                # Biome lint + format check
 bun run format              # apply Biome formatting

@@ -15,7 +15,9 @@
   },
   "scripts": {
     "pap": "bun src/cli.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "digest": "bun scripts/build-digest.ts bake",
+    "digest:verify": "bun scripts/build-digest.ts verify",
+    "build": "bun scripts/build.ts",
     "pretest": "bun run build",
     "test": "bun test tests",
     "typecheck": "tsc --noEmit",

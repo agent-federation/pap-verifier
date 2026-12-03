@@ -181,3 +181,33 @@ test("the verifier entry point and modules import only node built-ins and src", 
   }
   assert.deepEqual(offenders, []);
 });
+
+test("the build-only digest module is not reachable from the release entry point", async () => {
+  // `src/build-digest.ts` hashes the emitted `dist/` with `node:fs` and
+  // `node:crypto` and writes a module. It is a build tool, and the build-only
+  // imports above are allowed for the same reason `bin/pap` may name `node:`
+  // built-ins — but only while nothing a release ships can load it. The real
+  // entry point is `src/node-entry.ts`, not `bin/pap`; walk the import graph
+  // from it and fail if the digest module is reached.
+  const reachable = new Set<string>();
+  const pending = [path.join(srcRoot, "node-entry.ts")];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    if (reachable.has(file)) continue;
+    reachable.add(file);
+    for (const specifier of specifiersOf(file, await readFile(file, "utf8"))) {
+      if (!specifier.startsWith(".") || specifier === COMPUTED) continue;
+      const target = path.resolve(path.dirname(file), specifier);
+      if (target.endsWith(".js")) pending.push(`${target.slice(0, -3)}.ts`);
+    }
+  }
+  assert.ok(
+    reachable.has(path.join(srcRoot, "version.build.ts")),
+    "the release entry point reaches the generated module",
+  );
+  assert.equal(
+    reachable.has(path.join(srcRoot, "build-digest.ts")),
+    false,
+    "the release entry point must not reach src/build-digest.ts: its fs/crypto work belongs to the build",
+  );
+});

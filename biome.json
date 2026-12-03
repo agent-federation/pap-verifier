@@ -12,7 +12,8 @@
       "!bun.lock",
       "!**/*.md",
       "!**/*.yml",
-      "!**/*.yaml"
+      "!**/*.yaml",
+      "!src/version.build.ts"
     ]
   },
   "formatter": {
