@@ -6,5 +6,8 @@ coverage/
 # The compiled release artifact; built by `bun run build`, never committed.
 dist/
 
+# Release evidence (tarball, SHA256SUMS, notes); built by `bun run release:artifacts`.
+release/
+
 # Local agent worktrees.
 .agents/

@@ -209,31 +209,56 @@ moves the contract.
 
 ## Releases
 
-**Do not publish.** No npm publish, no GitHub release and no `pap-vX.Y.Z` tag is
-authorized from this repository yet.
+**The release is a maintainer action.** Publishing to npm, creating the
+`pap-vX.Y.Z` GitHub Release and tagging it are steps only the maintainer takes
+(ODR-PAP-010 §3, §5). An agent does not run `npm publish`, does not create a tag
+and does not open a release. The agent's job ends at the release **evidence**,
+which is now built and checked in CI.
 
-`package.json` now has its **release shape** — the `files` allowlist (`dist/`,
-`schemas/`, `README.md`, `LICENSE`), an `exports` map and a `bin` pointing at the
-built `dist/node-entry.js` — but it is still **`private: true`**. That flag is
-what stops an accidental `npm publish`, and it comes off only when the release is
-actually authorized (checksums and offline instructions [#2](https://github.com/agent-federation/pap-verifier/issues/2)
-scope item 5 must land first). `npm pack` works under `private: true`, so the
-tarball path is testable without publishing:
+`package.json` is release-shaped and no longer `private`: `files` (`dist/`,
+`schemas/`, `README.md`, `LICENSE`), `bin` at the built `dist/node-entry.js`,
+`exports` with no library surface, and `repository` for provenance.
 
 - `bin` points at the artifact, not `bin/pap`: the dev entry point is TypeScript
   under Bun, and an installed package has no Bun.
-- `prepack` runs the build. `dist/` is not tracked, so without it a tarball
-  packed from a clean clone would contain no verifier at all.
+- `prepack` runs the build and writes its progress to **stderr**, so
+  `npm pack --json` stays machine-readable. `dist/` is not tracked, so without
+  `prepack` a tarball packed from a clean clone contains no verifier at all.
 - `exports` declares **no library surface**: `./dist/node-entry.js` runs the CLI
   on load, so a `.` export would make `import "@agent-federation/pap-verifier"`
-  print usage and exit 64. The schemas are reachable as release inputs;
-  `dist/` internals are not importable.
-- `tests/package-install.test.ts` is the proof: it packs, installs into a fresh
-  prefix and runs the installed `pap` from outside the checkout, under Node only.
+  print usage and exit 64. The schemas are reachable; `dist/` internals are not.
+- **No `devEngines`.** npm 10 rejects every form of it (`EBADDEVENGINES`, seven
+  warnings on install, for the consumer too). Bun is a development runtime; that
+  belongs in this file and in `packageManager`, not in a manifest field the
+  toolchain misreads.
 
-The first public release remains a **maintainer action** (ODR-PAP-010 §3, §5),
-publishing to npm (`@agent-federation/pap-verifier`) and a `pap-vX.Y.Z` GitHub
-Release with SHA-256 checksums (§2.1, §2.5).
+### Producing the release evidence
+
+```bash
+bun run release:artifacts   # packs, writes release/{tarball,SHA256SUMS,RELEASE-NOTES.md}
+./scripts/release-verify <tarball> [SHA256SUMS]   # checks a file against a published checksum
+```
+
+The tarball's SHA-256 is what a user pins and checks offline (RFC §9.1.1). The
+`implementationDigest` recorded in the notes answers a different question — which
+checker implementation ran — and the two are never compared. The tarball packs
+identically from the same tree (verified: three passes, one SHA-256), but
+cross-environment reproducibility is **not** yet evidenced, so the checksum pins
+that file, not a rebuild of it. A signature is optional in v0.1 (RFC §9.1.1,
+§14.1) and is not produced.
+
+`tests/release.test.ts` proves the loop: it writes the evidence, checks the file
+with the documented `sha256sum -c`, and confirms both `sha256sum` and
+`./scripts/release-verify` reject a modified copy. `tests/package-install.test.ts` proves
+the artifact installs and runs from a tarball under Node alone.
+
+`./scripts/release-verify` is **repository tooling** and needs Bun, like the rest
+of `scripts/`. It is not what a consumer runs: the published instructions are
+`sha256sum -c` (GNU coreutils) or `shasum -a 256 -c` (stock macOS) plus
+`npm install`, which need only Node. Neither `sha256sum` nor the wrapper is
+POSIX: `sha256sum` is a coreutils utility, and the notes give the `shasum`
+equivalent because a stock macOS has no `sha256sum`. Do not present the wrapper
+as the user-facing check.
 
 ## What not to do
 

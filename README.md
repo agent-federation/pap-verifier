@@ -75,21 +75,40 @@ cross-implementation comparison (RFC §13.6), which is why nothing in the corpus
 pins its value — but a trust policy may pin it (Appendix B), and then it names
 exactly one build.
 
-**Installable form.** The package is `private: true` and nothing is published yet,
-but its release shape is fixed and testable from a tarball:
+**Installable form.** The package is release-shaped but **nothing is published
+yet**: there is no npm release and no tagged artifact, and creating one is the
+maintainer's action. What exists is the release evidence, built and checked by
+CI:
 
 ```bash
-bun run build          # or: npm pack runs it for you via prepack
-npm pack               # 42 files, ~72 kB: dist/, schemas/, README, LICENSE
-npm install --prefix /tmp/pap ./agent-federation-pap-verifier-0.1.0.tgz
-/tmp/pap/node_modules/.bin/pap --version
+bun run release:artifacts   # -> release/: the tarball, SHA256SUMS, RELEASE-NOTES.md
 ```
 
-The installed `pap` is the compiled `dist/node-entry.js` and needs only Node —
-Bun is a development runtime, not a requirement of the artifact. `tests/package-install.test.ts`
-packs, installs into a fresh prefix and runs that binary from outside the checkout.
-Checksums and offline instructions are not published yet; until they are, this is
-a packaging shape, not a distribution (RFC §9.1).
+`release/` holds the artifact, a SHA-256 checksum in `sha256sum -c` form,
+and notes stating what the release does and does not establish. Verify it offline,
+with nothing fetched:
+
+```bash
+# Linux, WSL, or macOS with coreutils (brew install coreutils):
+sha256sum -c SHA256SUMS --ignore-missing   # -> <name>.tgz: OK
+# stock macOS has no sha256sum; Perl's shasum is the same check:
+shasum -a 256 -c SHA256SUMS --ignore-missing
+
+npm install --global ./<name>.tgz          # no network, no Bun, Node only
+pap --version
+```
+
+`sha256sum` is a GNU coreutils utility, not POSIX — hence the `shasum` line for a
+stock macOS.
+
+`pap --version` prints the `implementationDigest` recorded in the same notes. A
+file that does not match the checksum is not the published artifact: both
+`sha256sum` and `./scripts/release-verify` refuse it. `tests/release.test.ts`
+exercises exactly that loop, including the refusal.
+
+Cross-environment reproducibility is not yet evidenced, so the checksum pins
+*this file* rather than a rebuild of it; a signature is optional in v0.1 and is
+not produced. See [`docs/governance.md`](docs/governance.md) for the process.
 
 The CLI contract is RFC §9: `verify`, `inspect`, `explain`; exit codes
 `0/1/2/3/4` for the verdict and `64/70/74` for usage, internal and I/O failures.

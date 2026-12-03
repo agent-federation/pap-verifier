@@ -1,0 +1,14 @@
+#!/bin/sh
+# Check a file against a published release checksum (RFC §9.1.1).
+#
+# This is a shell wrapper rather than `bun scripts/release-artifacts.ts --verify`
+# for one reason: a package script runs with the package root as its working
+# directory, and the caller's relative paths then resolve against the root. The
+# wrapper captures the directory the user was actually in — `pwd -P` here runs in
+# the caller's shell, before the runner changes directory — and hands it to the
+# verifier, so `cd release && ../scripts/release-verify x.tgz SHA256SUMS` names the
+# file the user meant.
+set -eu
+PAP_INVOKED_FROM=$(pwd -P)
+export PAP_INVOKED_FROM
+exec bun "$(dirname "$0")/../scripts/release-artifacts.ts" --verify "$@"
