@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
@@ -42,20 +42,32 @@ function nodeDir(): string {
   return found.stdout.trim();
 }
 
+/**
+ * One pack for the whole file. `pack` runs a full build and a full install, and
+ * every test here needs the same artifact — doing it per test meant four builds
+ * and four ~220 MB tree copies, which is both slow and enough to exhaust `/tmp`
+ * on a small runner.
+ */
+let packedOnce: Promise<Packed> | undefined;
+
+function packed(): Promise<Packed> {
+  packedOnce ??= Promise.resolve(packOnce());
+  return packedOnce;
+}
+
 /** The release shape as a tarball, packed from a copy so the checkout is untouched. */
-function pack(work: string): Packed {
-  // Pack from a copy: `prepack` runs the build and rewrites `dist/`, and a test
-  // must not mutate the artifact the other suites read.
+function packOnce(): Packed {
+  const work = tempDir("pack-shape-");
+  // Pack from a copy: `prepack` rewrites `dist/`, and a test must not mutate the
+  // artifact the other suites read.
   const copy = path.join(work, "source");
   for (const entry of readdirSync(root)) {
     if (entry === "node_modules" || entry === ".git" || entry === ".agents") continue;
     cpSync(path.join(root, entry), path.join(copy, entry), { recursive: true });
   }
-  // The build needs its dependencies; symlink instead of copying node_modules.
-  cpSync(path.join(root, "node_modules"), path.join(copy, "node_modules"), {
-    recursive: true,
-    dereference: false,
-  });
+  // The build only reads its dependencies, so link them. Copying them is 215 MB
+  // per call, and the copy is what made a four-test file fail with ENOSPC.
+  symlinkSync(path.join(root, "node_modules"), path.join(copy, "node_modules"), "dir");
   const result = spawnSync("npm", ["pack", "--pack-destination", work], {
     cwd: copy,
     encoding: "utf8",
@@ -63,12 +75,9 @@ function pack(work: string): Packed {
     env: { PATH: process.env.PATH ?? "", HOME: work, CI: "1" },
   });
   assert.equal(result.status, 0, `npm pack failed:\n${result.stdout}\n${result.stderr}`);
-  const tarball = path.join(
-    work,
-    readdirSync(work)
-      .filter((name) => name.endsWith(".tgz"))
-      .sort()[0]!,
-  );
+  const tgz = readdirSync(work).filter((name) => name.endsWith(".tgz"));
+  assert.equal(tgz.length, 1, `npm pack must write one tarball, wrote ${tgz.length}`);
+  const tarball = path.join(work, tgz[0]!);
   const listing = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
   assert.equal(listing.status, 0, listing.stderr);
   return {
@@ -78,7 +87,8 @@ function pack(work: string): Packed {
   };
 }
 
-function install(tarball: string, work: string): string {
+function install(tarball: string): string {
+  const work = tempDir("pack-install-");
   const prefix = path.join(work, "prefix");
   mkdirSync(prefix, { recursive: true });
   const result = spawnSync("npm", ["install", "--prefix", prefix, "--no-save", tarball], {
@@ -89,52 +99,54 @@ function install(tarball: string, work: string): string {
   return prefix;
 }
 
-test("the tarball contains the artifact and the published inputs, and nothing else", SLOW, () => {
-  const work = tempDir("pack-shape-");
-  const packed = pack(work);
-  const files = packed.files.map((file) => file.replace(/^package\//, ""));
+test(
+  "the tarball contains the artifact and the published inputs, and nothing else",
+  SLOW,
+  async () => {
+    const artifact = await packed();
+    const files = artifact.files.map((file) => file.replace(/^package\//, ""));
 
-  for (const required of ["package.json", "README.md", "LICENSE", "dist/node-entry.js"]) {
-    assert.ok(files.includes(required), `the tarball is missing ${required}`);
-  }
-  assert.ok(
-    files.filter((file) => file.startsWith("dist/")).length > 20,
-    "the whole compiled verifier must ship, not a fragment",
-  );
-  assert.ok(
-    files.filter((file) => file.startsWith("schemas/")).length >= 10,
-    "the normative schemas ship as release inputs (ODR-PAP-007 §6.4)",
-  );
+    for (const required of ["package.json", "README.md", "LICENSE", "dist/node-entry.js"]) {
+      assert.ok(files.includes(required), `the tarball is missing ${required}`);
+    }
+    assert.ok(
+      files.filter((file) => file.startsWith("dist/")).length > 20,
+      "the whole compiled verifier must ship, not a fragment",
+    );
+    assert.ok(
+      files.filter((file) => file.startsWith("schemas/")).length >= 10,
+      "the normative schemas ship as release inputs (ODR-PAP-007 §6.4)",
+    );
 
-  // What must not ship: tests, fixtures, the build tooling, the TypeScript
-  // source, or the dev entry point (`bin/pap` runs TypeScript under Bun).
-  const leaked = files.filter(
-    (file) =>
-      file.startsWith("tests/") ||
-      file.startsWith("fixtures/") ||
-      file.startsWith("scripts/") ||
-      file.startsWith("src/") ||
-      file.startsWith("bin/") ||
-      file.endsWith(".ts") ||
-      file.startsWith("node_modules/"),
-  );
-  assert.deepEqual(leaked, [], "the allowlist must exclude sources, tests and build tooling");
+    // What must not ship: tests, fixtures, the build tooling, the TypeScript
+    // source, or the dev entry point (`bin/pap` runs TypeScript under Bun).
+    const leaked = files.filter(
+      (file) =>
+        file.startsWith("tests/") ||
+        file.startsWith("fixtures/") ||
+        file.startsWith("scripts/") ||
+        file.startsWith("src/") ||
+        file.startsWith("bin/") ||
+        file.endsWith(".ts") ||
+        file.startsWith("node_modules/"),
+    );
+    assert.deepEqual(leaked, [], "the allowlist must exclude sources, tests and build tooling");
 
-  for (const file of files) {
-    const allowed =
-      file === "package.json" ||
-      file === "README.md" ||
-      file === "LICENSE" ||
-      file.startsWith("dist/") ||
-      file.startsWith("schemas/");
-    assert.ok(allowed, `${file} is not in the release allowlist`);
-  }
-});
+    for (const file of files) {
+      const allowed =
+        file === "package.json" ||
+        file === "README.md" ||
+        file === "LICENSE" ||
+        file.startsWith("dist/") ||
+        file.startsWith("schemas/");
+      assert.ok(allowed, `${file} is not in the release allowlist`);
+    }
+  },
+);
 
-test("the installed package runs `pap` without the checkout, without Bun", SLOW, () => {
-  const work = tempDir("pack-install-");
-  const packed = pack(work);
-  const prefix = install(packed.tarball, work);
+test("the installed package runs `pap` without the checkout, without Bun", SLOW, async () => {
+  const artifact = await packed();
+  const prefix = install(artifact.tarball);
 
   const bin = path.join(prefix, "node_modules", ".bin", "pap");
   assert.ok(existsSync(bin), "npm must link the `pap` bin");
@@ -164,12 +176,14 @@ test("the installed package runs `pap` without the checkout, without Bun", SLOW,
   assert.equal(version.stderr, "");
 });
 
-test("the installed package exposes the schemas and no library surface", SLOW, () => {
-  const work = tempDir("pack-exports-");
-  const packed = pack(work);
-  const prefix = install(packed.tarball, work);
+test("the installed package exposes the schemas and no library surface", SLOW, async () => {
+  const artifact = await packed();
+  const prefix = install(artifact.tarball);
+  // Inside the prefix, so `node_modules` resolves up the tree the way a
+  // consumer's own project directory would.
   const app = path.join(prefix, "app");
   mkdirSync(app, { recursive: true });
+  const work = path.dirname(prefix);
 
   const run = (script: string): { status: number | null; stdout: string; stderr: string } =>
     spawnSync("node", ["-e", script], {
@@ -218,10 +232,9 @@ test("the installed package exposes the schemas and no library surface", SLOW, (
   );
 });
 
-test("the installed package verifies a package it was not built next to", SLOW, () => {
-  const work = tempDir("pack-verify-");
-  const packed = pack(work);
-  const prefix = install(packed.tarball, work);
+test("the installed package verifies a package it was not built next to", SLOW, async () => {
+  const artifact = await packed();
+  const prefix = install(artifact.tarball);
 
   // Copy a fixture out of this checkout and run against the copy: nothing the
   // verifier reads may come from the repository it was built in.
