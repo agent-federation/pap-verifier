@@ -86,6 +86,18 @@ test("an empty closure is refused rather than hashed into a constant", () => {
   assert.match(result.stderr, /no module to hash/);
 });
 
+test("the dev entry point reports the seed, because the source tree is not an artifact", () => {
+  // A deliberate consequence of keeping the tracked module at a seed: `src/`
+  // has no artifact to describe. Stated as a test so nobody treats a dev-output
+  // digest as a value to pin, and so a change here is a decision, not a drift.
+  assert.equal(CHECKER.implementationDigest, `sha256:${"0".repeat(64)}`);
+  assert.notEqual(
+    emittedDigest,
+    CHECKER.implementationDigest,
+    "only the artifact carries a real digest",
+  );
+});
+
 test("the build leaves the tracked module at its seed, so the next build re-proves convergence", () => {
   const seed = readFileSync(path.join(root, GENERATED_MODULE), "utf8");
   // The renderer splits the literal at 12 characters, so the first half is

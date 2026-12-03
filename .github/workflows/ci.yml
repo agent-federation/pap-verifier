@@ -61,6 +61,17 @@ jobs:
           bun run lint
           bun run format:check
 
+      # The committed generated module must still be the zero seed, checked
+      # BEFORE the build, which rewrites it: a mistakenly committed baked value
+      # is self-healed by the build and would otherwise pass every later step.
+      - name: The generated digest module is still the seed
+        run: |
+          set -euo pipefail
+          if ! grep -q 'sha256:00000" + "000' src/version.build.ts; then
+            echo "src/version.build.ts carries a baked value; commit the zero seed instead"
+            exit 1
+          fi
+
       # The Node-compatible release build (ODR-PAP-010 §2.2). `bun run test`
       # builds it again through its pretest hook, so this step is what makes a
       # build failure legible as a build failure rather than a test timeout.

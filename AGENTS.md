@@ -42,7 +42,7 @@ bun run pap -- verify <PACKAGE> # the verifier CLI, from the checkout
 bun bin/pap verify <PACKAGE>    # the development entry point (Bun)
 bun run build                   # compile src/ to dist/, derive implementationDigest, verify the artifact
 node dist/node-entry.js --version   # the release entry point (Node)
-bun run digest                  # step 1 alone: hash dist/ and write src/version.build.ts
+bun run digest                  # step 1 alone: hash dist/ into src/version.build.ts (leaves it baked)
 bun run digest:verify           # step 2 alone: re-derive and fail unless the artifact matches
 ```
 
@@ -117,9 +117,18 @@ into `src/version.build.ts`, recompiles, and stops unless hashing the new emit
 reproduces the value baked into it. Consequences an editor must respect:
 
 - **Never edit `src/version.build.ts`.** It is build output that happens to be
-  tracked so `tsc` can type-check `src/version.ts`; `digest:verify` fails on a
-  hand edit, and a value not produced by a hash describes an artifact that never
-  existed. The committed text is a zero seed.
+  tracked so `tsc` can type-check `src/version.ts`. An edit does not survive: the
+  next `bun run build` overwrites it and restores the zero seed. That self-healing
+  is deliberate, but it also means a wrong edit is *not* reported — no CI step and
+  no test compares the committed seed against a constant, so a mistakenly
+  committed baked value passes CI and only review catches it. Keep the committed
+  file at the seed.
+- **The dev entry point reports the seed, not the artifact's digest.**
+  `bun run pap` and `bun src/cli.ts` run `src/`, so `--version` and every report
+  they emit carry `implementationDigest: sha256:000…0`. That is correct for what
+  it is — the in-repo source tree is not a release artifact — but never pin a
+  policy or record a digest from dev output. The real value is the one
+  `node dist/node-entry.js --version` prints after `bun run build`.
 - **Never edit `dist/`.** A byte changed after the build makes the artifact
   disagree with itself; `tests/implementation-digest.test.ts` exercises exactly
   that. `dist/` is rebuilt, never patched.
