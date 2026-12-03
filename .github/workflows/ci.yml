@@ -26,6 +26,15 @@ jobs:
         with:
           bun-version: 1.4.2
 
+      # The release target, pinned rather than whatever the image ships: the
+      # packaged CLI is smoke-tested under this Node, so a Node major that broke
+      # it would fail here instead of at release time. 22 is the current LTS;
+      # `engines.node` in package.json declares `>=20`.
+      - name: Set up Node
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+
       - name: Cache Bun install cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -51,6 +60,23 @@ jobs:
         run: |
           bun run lint
           bun run format:check
+
+      # The Node-compatible release build (ODR-PAP-010 §2.2). `bun run test`
+      # builds it again through its pretest hook, so this step is what makes a
+      # build failure legible as a build failure rather than a test timeout.
+      - name: Build the Node-compatible dist
+        run: bun run build
+
+      # The compiled entry point must actually run where a release runs: Node,
+      # not Bun. `tests/package-smoke.test.ts` runs `node dist/node-entry.js`
+      # from outside the checkout against an out-of-tree fixture copy, and fails
+      # on a Bun shebang, a non-`node:` import, or a divergent exit code.
+      - name: Smoke-test the packaged CLI under Node
+        run: |
+          set -euo pipefail
+          node --version
+          node dist/node-entry.js --version
+          bun test tests/package-smoke.test.ts
 
       # The whole suite, including the conformance corpus, the hostile-input
       # suites and the import-boundary check. tests/boundary.test.ts is the
