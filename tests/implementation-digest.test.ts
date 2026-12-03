@@ -11,10 +11,10 @@ import {
   closureFiles,
   closureHashes,
   domainDigest,
-  identityFromTypesFile,
   implementationDigestOf,
   renderGeneratedModule,
 } from "../src/build-digest.js";
+import { identityFromTypesFile } from "../scripts/identity.js";
 import { domainHash } from "../src/digest.js";
 import { jcs } from "../src/json.js";
 import { CHECKER, checkerIdentity } from "../src/version.js";
@@ -71,11 +71,11 @@ test("an empty closure is refused rather than hashed into a constant", () => {
   // step is run against a copy of the repository layout: the same script, a
   // `dist/` holding only the module that declares the digest.
   const fake = path.join(tempDir("digest-hollow-"), "repo");
-  const scripts = path.join(fake, "scripts");
-  mkdirSync(scripts, { recursive: true });
-  const script = path.join(scripts, "build-digest.ts");
-  cpSync(path.join(root, "scripts", "build-digest.ts"), script);
+  // The whole `scripts/` tree: the step imports its siblings, so copying only
+  // the entry file would test a broken layout instead of the guard.
+  cpSync(path.join(root, "scripts"), path.join(fake, "scripts"), { recursive: true });
   cpSync(path.join(root, "src"), path.join(fake, "src"), { recursive: true });
+  const script = path.join(fake, "scripts", "build-digest.ts");
   mkdirSync(path.join(fake, "dist"));
   writeFileSync(
     path.join(fake, "dist", GENERATED_FILE),
@@ -140,6 +140,61 @@ test("the closure covers every emitted module but the one that declares the dige
     true,
     `the closure is the whole verifier, not a stub (${hashed.length})`,
   );
+});
+
+test("a failed verify step is reported as a spawn failure, not as non-convergence", () => {
+  // `spawnSync` leaves `status` null when it cannot start the process. Reporting
+  // that as "no fixed point after N passes" would send the reader looking for a
+  // reproducibility bug in a build that never ran the check.
+  const source = readFileSync(path.join(root, "scripts", "build.ts"), "utf8");
+  assert.match(
+    source,
+    /if \(verify\.error !== undefined\) \{\s*process\.stderr\.write\(`pap build: cannot run the verify step/,
+    "the build driver must branch on `verify.error` before reading `verify.status`",
+  );
+  // And the semantics it guards against, so the assertion above cannot rot:
+  const failed = spawnSync("/nonexistent-binary-for-digest-test", [], { encoding: "utf8" });
+  assert.notEqual(failed.error, undefined, "a spawn that cannot start sets `error`");
+  // Node reports `null`, Bun `undefined`; what matters is that it is never a
+  // pass count, which is exactly why reading `status` alone misreports it.
+  assert.equal(
+    failed.status ?? null,
+    null,
+    "and never reports a status a caller could read as success",
+  );
+});
+
+test("identity is read from the syntax tree, so a valid edit to types.ts cannot break the build", () => {
+  // The first version matched one literal spelling with a regex, and adding a
+  // type annotation — a valid, formatter-applied edit — failed the build on
+  // text that `tsc` accepts. Read the initializers instead: quoting, spacing,
+  // annotations and comments must all be irrelevant, and the values must be
+  // the ones `src/types.ts` actually exports.
+  const variants = [
+    'export const VERIFIER_ID: string = "pap.verifier.reference";\nexport const VERIFIER_VERSION : string = "0.1.0";\n',
+    "export const VERIFIER_ID = 'pap.verifier.reference';\nexport const VERIFIER_VERSION='0.1.0';\n",
+    '/* docs */ export const VERIFIER_ID =\n  "pap.verifier.reference"; // trailing\nexport\n  const VERIFIER_VERSION = `0.1.0`;\n',
+  ];
+  const identity = identityFromTypesFile(path.join(root, "src", "types.ts"));
+  for (const [index, text] of variants.entries()) {
+    const file = path.join(tempDir(`types-variant-${index}-`), "types.ts");
+    writeFileSync(file, text, "utf8");
+    assert.deepEqual(
+      identityFromTypesFile(file),
+      identity,
+      `variant ${index} must read the same identity`,
+    );
+  }
+  assert.equal(identity.id, CHECKER.id);
+  assert.equal(identity.version, CHECKER.version);
+});
+
+test("a non-literal identity constant fails loudly rather than being guessed", () => {
+  const file = path.join(tempDir("types-computed-"), "types.ts");
+  writeFileSync(file, 'export const VERIFIER_ID = "pap." + "verifier.reference";\n', "utf8");
+  assert.throws(() => identityFromTypesFile(file), /must be initialised with a string literal/);
+  writeFileSync(file, 'export const VERIFIER_CONTACT = "x";\n', "utf8");
+  assert.throws(() => identityFromTypesFile(file), /no exported VERIFIER_ID or VERIFIER_VERSION/);
 });
 
 test("a changed byte in a shipped module changes the digest", () => {

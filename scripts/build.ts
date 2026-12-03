@@ -61,6 +61,14 @@ for (let pass = 1; pass <= MAX_PASSES; pass += 1) {
     cwd: repoRoot,
     encoding: "utf8",
   });
+  // A spawn failure (ENOENT, EAGAIN, resource limits) leaves `status` null and
+  // `error` set. Without this check it would fall through to the non-convergence
+  // message below and send the reader hunting for a reproducibility bug that
+  // does not exist.
+  if (verify.error !== undefined) {
+    process.stderr.write(`pap build: cannot run the verify step: ${verify.error.message}\n`);
+    process.exit(1);
+  }
   if (verify.status === 0) {
     process.stdout.write(verify.stdout);
     process.stdout.write(`pap build: fixed point at pass ${pass}/${MAX_PASSES}\n`);

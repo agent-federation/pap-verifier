@@ -21,11 +21,11 @@ import {
   GENERATED_FILE,
   GENERATED_MODULE,
   closureHashes,
-  identityFromTypesFile,
   implementationDigestOf,
   renderGeneratedModule,
   writeGeneratedModule,
 } from "../src/build-digest.js";
+import { identityFromTypesFile } from "./identity.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const dist = path.join(repoRoot, "dist");

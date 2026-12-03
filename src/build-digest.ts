@@ -113,19 +113,6 @@ export function implementationDigestOf(
   return domainDigest(IMPLEMENTATION_DIGEST_DOMAIN, canonical);
 }
 
-/** `id` and `version` from `src/types.ts`: the constants the report itself carries. */
-export function identityFromTypesFile(typesFile: string): ImplementationIdentity {
-  const source = readFileSync(typesFile, "utf8");
-  const read = (name: string): string => {
-    const match = source.match(new RegExp(`^export const ${name} = "([^"]+)";`, "m"));
-    if (match === null) {
-      throw new Error(`${typesFile}: no \`export const ${name} = "…";\` to read`);
-    }
-    return match[1]!;
-  };
-  return { id: read("VERIFIER_ID"), version: read("VERIFIER_VERSION") };
-}
-
 /**
  * The generated module, written in emitted form because `digest:verify` compares
  * it against the emit byte for byte. Two traps, both found the hard way: a single
