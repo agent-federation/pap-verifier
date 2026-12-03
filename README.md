@@ -75,6 +75,22 @@ cross-implementation comparison (RFC §13.6), which is why nothing in the corpus
 pins its value — but a trust policy may pin it (Appendix B), and then it names
 exactly one build.
 
+**Installable form.** The package is `private: true` and nothing is published yet,
+but its release shape is fixed and testable from a tarball:
+
+```bash
+bun run build          # or: npm pack runs it for you via prepack
+npm pack               # 42 files, ~72 kB: dist/, schemas/, README, LICENSE
+npm install --prefix /tmp/pap ./agent-federation-pap-verifier-0.1.0.tgz
+/tmp/pap/node_modules/.bin/pap --version
+```
+
+The installed `pap` is the compiled `dist/node-entry.js` and needs only Node —
+Bun is a development runtime, not a requirement of the artifact. `tests/package-install.test.ts`
+packs, installs into a fresh prefix and runs that binary from outside the checkout.
+Checksums and offline instructions are not published yet; until they are, this is
+a packaging shape, not a distribution (RFC §9.1).
+
 The CLI contract is RFC §9: `verify`, `inspect`, `explain`; exit codes
 `0/1/2/3/4` for the verdict and `64/70/74` for usage, internal and I/O failures.
 `--format json` writes exactly one JCS document plus one LF to stdout. A report
