@@ -1,15 +1,22 @@
 # PAP v0.1 verifier
 
-This directory contains the independent verifier for **Portable Assurance Package
-v0.1**, specified by
-[`docs/architecture/portable-assurance-package-rfc.md`](../docs/architecture/portable-assurance-package-rfc.md)
-and accepted in issue #62. The implementation is **Tier B**: the Tier A core plus
-the optional DSSE/Ed25519 adapter. The in-toto mapping is not implemented.
+`pap` verifies **Portable Assurance Package v0.1** documents offline and
+independently of whatever produced them. The format is specified by
+Portable Assurance Package RFC — §4–§12 plus Appendices A–E — which lives in
+the [contract-builder](https://github.com/agent-federation/contract-builder)
+repository at
+[`docs/architecture/portable-assurance-package-rfc.md`](https://github.com/agent-federation/contract-builder/blob/main/docs/architecture/portable-assurance-package-rfc.md)
+and was accepted in issue #62 there. The implementation is **Tier B**: the Tier A
+core plus the optional DSSE/Ed25519 adapter. The in-toto mapping is not
+implemented.
 
-The verifier is a separate product boundary inside this repository:
+The verifier is its own project ([RFC §9.1](https://github.com/agent-federation/contract-builder/blob/main/docs/architecture/portable-assurance-package-rfc.md#91-position-distribution-and-packaging)):
+it does not depend on a producer, its runtime or its repository.
 
-- it imports only `node:` built-ins and its own modules under `pap/src/`;
-- it never imports `spec/`, `profiles/`, a renderer or a producer runtime;
+- it imports only `node:` built-ins and its own modules under `src/`;
+- it never imports a producer, a renderer or a producer runtime — the boundary is
+  enforced by [`tests/boundary.test.ts`](tests/boundary.test.ts), which reads the
+  import graph from the syntax tree;
 - it never renders Markdown, executes package-supplied code, opens a network
   socket or reads unlisted files;
 - package content is hostile data: paths are validated before any filesystem
@@ -18,20 +25,20 @@ The verifier is a separate product boundary inside this repository:
 
 Gate 3 is **PASSED for PAP Phase 2a** (2026-11-04): separately implemented
 checkers agree field-by-field on the frozen Phase 2a case set. See
-[`ODR-PAP-005`](../docs/decisions/ODR-PAP-005-gate-3-closure-phase-2a.md) for the
-scope and caveats; this implementation remains the reference described below.
+[ODR-PAP-005](https://github.com/agent-federation/contract-builder/blob/main/docs/decisions/ODR-PAP-005-gate-3-closure-phase-2a.md)
+for the scope and caveats; this implementation remains the reference described
+below.
 
-**Packaging boundary.** RFC §9.1 requires the verifier to be a separate project
-with its own release and pinned artifacts. The physical split is **deferred, not
-abandoned**: [`ODR-PAP-007`](../docs/decisions/ODR-PAP-007-pap-verifier-packaging.md)
-records the decision and the three trigger conditions that must all hold before
-it starts — Phase 2b/2c check stability with independent C6 evidence, a D1
-release model that can publish a versioned checksummed artifact with reproducible
-builds, and maintainer authorization. Until then `pap/` is an enforced in-repo
-product boundary and the root `package.json` exposes `pap` as a development
-script/bin only. This is a recorded non-conformance with RFC §9.1, not a
-conforming standalone release: no per-platform artifact, published checksum or
-separate release channel is provided here.
+**Release status.** This repository is the physical split authorized by
+[ODR-PAP-010](https://github.com/agent-federation/contract-builder/blob/main/docs/decisions/ODR-PAP-010-t3-split-and-release-authorization.md).
+No release has been published yet: there is no published package, no release tag
+and no published checksum. Until the first release lands, `pap` runs from a
+checkout under Bun (`bun run pap`), and RFC §9.1's pinned-artifact and checksum
+requirements are **not** yet met. Building the Node-compatible `dist/` release
+model is
+[issue #2](https://github.com/agent-federation/pap-verifier/issues/2); the npm
+package `@agent-federation/pap-verifier` and the `pap-vX.Y.Z` tags are
+ODR-PAP-010 §2.1/§2.5.
 
 ## Commands
 
@@ -42,7 +49,7 @@ From the repository root:
 bun run pap -- verify <PACKAGE> --format json --now 2026-11-02T00:00:00Z
 
 # or use the executable entry point
-bun pap/bin/pap verify <PACKAGE> --format text
+bun bin/pap verify <PACKAGE> --format text
 
 bun run pap -- inspect <PACKAGE>
 bun run pap -- explain <PACKAGE> --check pap.check.digest-integrity/1
@@ -72,11 +79,15 @@ same path.
 ## Tests
 
 ```bash
-bun test pap/tests          # PAP vectors, conformance corpus, hostile input, CLI
-bun run pap:test            # same command
-bun run typecheck           # includes pap/**/*.ts
-bun test                    # the repository suite plus the PAP suite
+bun run test                # all suites: vectors, conformance corpus, hostile input, CLI
+bun run typecheck           # tsc --noEmit
+bun run lint                # Biome lint + format check
+bun run format              # apply Biome formatting
 ```
+
+CI (`.github/workflows/ci.yml`) runs `bun install --frozen-lockfile`,
+`bun run typecheck`, `bun run lint`, `bun run format:check` and `bun run test`;
+every step must be green before a pull request can land.
 
 The conformance harness runs every case in `fixtures/pap-v0.1/cases.json` twice
 with a fixed `--now`, a hostile `TZ`/`LC_ALL`, a producer-free `PATH` with
@@ -116,7 +127,7 @@ the record-identity and E.10 mutation tests.
 - `signatures/` — the shared trusted, unknown-key and corrupted DSSE envelopes;
 - `cases.json` — the generic projection-and-compare case index;
 - `requirements.json` — the code/requirement/verdict-cause map validated by
-  `pap/tests/requirements.test.ts`.
+  `tests/requirements.test.ts`.
 
 `F52` and `F61` use the verifier's limit interpretation: files under
 `artifacts/`, `sources/` and `inputs/` are bounded by `fileBytes` and
