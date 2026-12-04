@@ -250,17 +250,10 @@ export function runOnce(environment: string, workRoot: string): RunResult {
   // the two environments partly the same environment by construction, and would
   // leave the lockfile untested.
   for (const entry of readdirSync(repoRoot)) {
-    if (
-      entry === "node_modules" ||
-      entry === ".git" ||
-      entry === ".agents" ||
-      entry === ".bun" ||
-      entry === ".npm" ||
-      entry === "release" ||
-      entry === "dist"
-    ) {
-      continue;
-    }
+    // The same policy `treeHash` uses. Two hand-maintained lists already drifted
+    // once (`coverage/` was in one and not the other), and a fingerprint that
+    // describes a different tree than the one built is worse than none.
+    if (IGNORED_LOCAL_STATE.has(entry)) continue;
     cpSync(path.join(repoRoot, entry), path.join(tree, entry), {
       recursive: true,
       verbatimSymlinks: true,

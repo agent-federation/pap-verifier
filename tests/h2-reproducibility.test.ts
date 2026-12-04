@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { compare, readPins, treeHash } from "../scripts/h2-reproducibility.js";
 import type { H2Label, Pins, RunResult } from "../scripts/h2-reproducibility.js";
@@ -179,6 +179,47 @@ test("the tree fingerprint ignores the local state the build does not read", () 
   // A change to real input must change it.
   writeFileSync(path.join(dir, "src", "a.ts"), "export const a = 2;\n");
   assert.notEqual(treeHash(dir), base, "a source change must change the fingerprint");
+});
+
+test("the fingerprint and the build-input copy exclude the same local state", () => {
+  // A fingerprint describing one tree while the build receives another is worse
+  // than no fingerprint. The two exclusions were hand-maintained and drifted:
+  // `coverage/` was excluded from the hash and still copied into both
+  // environments. Both must now be one policy, not two lists that happen to agree.
+  //
+  // The check is structural on purpose: a behavioural test cannot observe the
+  // difference, because copying `coverage/` into both environments identically
+  // does not change the compared bytes — which is exactly why the drift went
+  // unnoticed.
+  const source = readFileSync(path.join(root, "scripts", "h2-reproducibility.ts"), "utf8");
+  const set = /const IGNORED_LOCAL_STATE = new Set\(\[([\s\S]*?)\]\)/.exec(source);
+  assert.ok(set, "IGNORED_LOCAL_STATE must exist: it is the single exclusion policy");
+  const declared = [...set![1]!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!);
+
+  // Both the copy loop and the hash must consult it rather than list entries.
+  const uses = source.match(/IGNORED_LOCAL_STATE\.has\(entry\)/g) ?? [];
+  assert.equal(uses.length, 2, "both the build-input copy and treeHash must use the shared set");
+
+  for (const local of [
+    "node_modules",
+    "dist",
+    "release",
+    "coverage",
+    ".npm",
+    ".bun",
+    ".agents",
+    ".git",
+  ]) {
+    assert.ok(declared.includes(local), `${local} must be excluded from both`);
+  }
+  // And no exclusion may be re-listed by hand next to the copy.
+  const copyLoop = /for \(const entry of readdirSync\(repoRoot\)\) \{([\s\S]*?)\n  \}/.exec(source);
+  assert.ok(copyLoop, "the build-input copy loop must exist");
+  assert.doesNotMatch(
+    copyLoop![1]!.replace(/IGNORED_LOCAL_STATE\.has\(entry\)/g, ""),
+    /entry === "/,
+    "the copy loop must not keep its own list of exclusions",
+  );
 });
 
 test("a missing pin makes the result INCONCLUSIVE, not reproducible", () => {
