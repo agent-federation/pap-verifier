@@ -95,6 +95,13 @@ jobs:
           fi
           bun test tests/package-smoke.test.ts
 
+      # H2 same-environment reproducibility (issue #2 item 4): two fresh trees,
+      # the same pins, byte-for-byte comparison of the emitted artifact. It exits
+      # non-zero on anything but REPRODUCIBLE_BYTE_IDENTICAL, so a build that
+      # starts depending on its environment fails here rather than at release.
+      - name: H2 reproducibility
+        run: bun run h2
+
       # The whole suite, including the conformance corpus, the hostile-input
       # suites and the import-boundary check. tests/boundary.test.ts is the
       # machine check for the RFC §9.1 guarantee that the verifier has no

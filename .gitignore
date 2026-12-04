@@ -11,3 +11,10 @@ release/
 
 # Local agent worktrees.
 .agents/
+
+# Package-manager caches created by a `bun install` or `npm pack` inside the
+# tree. They are machine-local and large, so they never ship — and because the
+# H2 harness refuses to certify a dirty tree, leaving them untracked-and-unignored
+# would make every H2 run report INCONCLUSIVE.
+.bun/
+.npm/

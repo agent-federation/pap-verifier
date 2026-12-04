@@ -84,6 +84,10 @@ CI:
 bun run release:artifacts   # -> release/: the tarball, SHA256SUMS, RELEASE-NOTES.md
 ```
 
+Reproducibility is checked, not asserted: `bun run h2` builds the verifier twice
+in fresh trees under pinned inputs and compares every emitted byte, reporting
+`REPRODUCIBLE_BYTE_IDENTICAL` or failing. It runs in CI.
+
 `release/` holds two artifacts, each with a SHA-256 checksum, plus notes stating
 what the release does and does not establish:
 
