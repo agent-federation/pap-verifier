@@ -161,7 +161,7 @@ const IGNORED_LOCAL_STATE = new Set([
  * the same dirty tree hash the same; two different trees do not. It is what makes
  * a dirty run identifiable instead of merely rejected.
  */
-function treeHash(dir: string): string {
+export function treeHash(dir: string): string {
   const hash = createHash("sha256");
   const walk = (relative: string): void => {
     let entries: string[];
@@ -171,8 +171,10 @@ function treeHash(dir: string): string {
       return;
     }
     for (const entry of entries) {
-      if (entry === "node_modules" || entry === ".git" || entry === ".agents" || entry === ".bun")
-        continue;
+      // The same policy the build-input copy uses. A fingerprint that covered
+      // `dist/` would change on every build, including the one CI runs right
+      // before this harness, while that directory is not an input at all.
+      if (IGNORED_LOCAL_STATE.has(entry)) continue;
       const next = relative === "" ? entry : `${relative}/${entry}`;
       const stats = statSync(path.join(dir, next), { throwIfNoEntry: false });
       if (stats === undefined) continue;
@@ -334,13 +336,28 @@ export function compare(
       differences: ["the source repository was not clean; the bytes are not the commit's"],
     };
   }
-  const differences: string[] = [];
+  // The spec's outcome rule (§5.5): if an environment fails setup or does not
+  // complete, the result is INCONCLUSIVE — the comparison never happened, so
+  // "the outputs differ" would be the wrong claim. It would also read as a
+  // reproducibility defect when the actual cause is a broken install.
+  const setupFailures: string[] = [];
   for (const run of [first, second]) {
-    if (run.buildExitCode !== 0)
-      differences.push(`${run.environment}: build exited ${run.buildExitCode}`);
-    else if (run.implementationDigest === "")
-      differences.push(`${run.environment}: no implementationDigest`);
+    if (run.installFailure !== undefined) {
+      setupFailures.push(
+        `${run.environment}: dependencies were not installed (${run.installFailure})`,
+      );
+    } else if (run.buildExitCode !== 0) {
+      setupFailures.push(
+        `${run.environment}: the build did not complete (exit ${run.buildExitCode})`,
+      );
+    } else if (run.implementationDigest === "") {
+      setupFailures.push(`${run.environment}: the run produced no implementationDigest`);
+    }
   }
+  if (setupFailures.length > 0) {
+    return { label: "INCONCLUSIVE", differences: setupFailures };
+  }
+  const differences: string[] = [];
   const names = new Set([...Object.keys(first.dist), ...Object.keys(second.dist)]);
   for (const name of [...names].sort()) {
     const left = first.dist[name];

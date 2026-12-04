@@ -1,11 +1,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { compare, readPins } from "../scripts/h2-reproducibility.js";
+import { compare, readPins, treeHash } from "../scripts/h2-reproducibility.js";
 import type { H2Label, Pins, RunResult } from "../scripts/h2-reproducibility.js";
 import { root } from "./support.js";
-import { cleanupTempDirs } from "./temp.js";
+import { cleanupTempDirs, tempDir } from "./temp.js";
 
 after(cleanupTempDirs);
 
@@ -91,8 +92,11 @@ test("different implementationDigest is NOT_REPRODUCIBLE even with identical mod
 });
 
 test("a failed build is never a reproducibility label", () => {
+  // Spec §5.5: a run that did not complete is INCONCLUSIVE. The point is that it
+  // is never a *reproducibility* label in either direction — not NOT_REPRODUCIBLE
+  // (which blames the bytes) and certainly not REPRODUCIBLE.
   const failed: RunResult = { ...run("run-b", { "cli.js": "aa" }), buildExitCode: 1 };
-  assert.equal(label(run("run-a", { "cli.js": "aa" }), failed), "NOT_REPRODUCIBLE");
+  assert.equal(label(run("run-a", { "cli.js": "aa" }), failed), "INCONCLUSIVE");
 });
 
 test("a dirty source repository is INCONCLUSIVE: those bytes are not the commit's", () => {
@@ -127,6 +131,54 @@ test("a tarball missing from either run is NOT_REPRODUCIBLE", () => {
       .label,
     "NOT_REPRODUCIBLE",
   );
+});
+
+test("an install failure is INCONCLUSIVE, not NOT_REPRODUCIBLE", () => {
+  // Spec §5.5: if an environment fails setup the comparison never happened, so
+  // calling it a reproducibility defect points at the wrong cause. This was a
+  // real bug: `installFailure` was recorded by runOnce and never read by compare.
+  const files = { "cli.js": "aa" };
+  const failed: RunResult = {
+    ...run("run-b", files),
+    buildExitCode: -1,
+    dist: {},
+    implementationDigest: "",
+    installFailure: "bun install --frozen-lockfile failed",
+  };
+  const verdict = compare(run("run-a", files), failed, PINNED);
+  assert.equal(verdict.label, "INCONCLUSIVE");
+  assert.match(verdict.differences.join(), /dependencies were not installed/);
+});
+
+test("a run that did not complete is INCONCLUSIVE, not a byte difference", () => {
+  const files = { "cli.js": "aa" };
+  const noDigest: RunResult = { ...run("run-b", files), implementationDigest: "" };
+  assert.equal(compare(run("run-a", files), noDigest, PINNED).label, "INCONCLUSIVE");
+  const crashed: RunResult = { ...run("run-b", files), buildExitCode: 137 };
+  const verdict = compare(run("run-a", files), crashed, PINNED);
+  assert.equal(verdict.label, "INCONCLUSIVE");
+  assert.match(verdict.differences.join(), /did not complete/);
+});
+
+test("the tree fingerprint ignores the local state the build does not read", () => {
+  // `treeSha256` must describe the inputs the build actually sees. If it covered
+  // dist/ or a cache, it would change on every build while the compared bytes
+  // stayed the same — a fingerprint that says nothing about what was built.
+  const dir = tempDir("h2-treehash-");
+  mkdirSync(path.join(dir, "src"), { recursive: true });
+  writeFileSync(path.join(dir, "src", "a.ts"), "export const a = 1;\n");
+  const base = treeHash(dir);
+
+  for (const local of [".npm", "dist", "release", "coverage", ".bun", "node_modules"]) {
+    const target = path.join(dir, local);
+    mkdirSync(target, { recursive: true });
+    writeFileSync(path.join(target, "junk.bin"), "machine-local");
+    assert.equal(treeHash(dir), base, `a change under ${local}/ must not change the fingerprint`);
+  }
+
+  // A change to real input must change it.
+  writeFileSync(path.join(dir, "src", "a.ts"), "export const a = 2;\n");
+  assert.notEqual(treeHash(dir), base, "a source change must change the fingerprint");
 });
 
 test("a missing pin makes the result INCONCLUSIVE, not reproducible", () => {
