@@ -478,7 +478,12 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
     defects.push({ code: "pap.package.schema", scope, message, structural: true });
     structural = true;
   };
+  let papVersion: string | null = null;
+  let compat: ManifestValidation["compat"] = null;
   const unknown = (scope: string, message: string): void => {
+    // An unsupported version is not interpreted: a field we do not know may be
+    // legitimate there, and must not turn UNSUPPORTED into FAIL (RFC §4.9).
+    if (compat !== null) return;
     defects.push({ code: "pap.package.unknown-field", scope, message, structural: true });
     structural = true;
   };
@@ -501,14 +506,6 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
     return emptyValidation(defects, null, null);
   }
 
-  for (const key of Object.keys(value)) {
-    if (!TOP_LEVEL.has(key)) {
-      unknown(`$.${key}`, `unknown core field ${key}`);
-    }
-  }
-
-  let papVersion: string | null = null;
-  let compat: ManifestValidation["compat"] = null;
   const rawVersion = value.papVersion;
   if (typeof rawVersion !== "string" || !PAP_VERSION.test(rawVersion)) {
     schema("$.papVersion", "papVersion must be a canonical major.minor string");
@@ -520,6 +517,12 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
       compat = "minor-newer";
     } else {
       compat = "version-unsupported";
+    }
+  }
+
+  for (const key of Object.keys(value)) {
+    if (!TOP_LEVEL.has(key)) {
+      unknown(`$.${key}`, `unknown core field ${key}`);
     }
   }
 
