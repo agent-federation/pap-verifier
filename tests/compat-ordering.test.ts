@@ -85,10 +85,7 @@ test("an unknown v0.2 claim kind cannot turn UNSUPPORTED into FAIL", () => {
 });
 
 test("the packaged entry point classifies compat the same way", () => {
-  assert.ok(
-    existsSync(nodeEntry),
-    "dist/node-entry.js is missing - run `bun run build` first",
-  );
+  assert.ok(existsSync(nodeEntry), "dist/node-entry.js is missing - run `bun run build` first");
   const dir = newerMinorPackage();
   const development = JSON.parse(verify(dir).stdout);
   const packaged = spawnSync(
@@ -98,5 +95,8 @@ test("the packaged entry point classifies compat the same way", () => {
   );
   const packagedReport = JSON.parse(packaged.stdout);
   assert.equal(packagedReport.verdict, development.verdict);
-  assert.equal(packagedReport.dimensions.integrity.package, development.dimensions.integrity.package);
+  assert.equal(
+    packagedReport.dimensions.integrity.package,
+    development.dimensions.integrity.package,
+  );
 });
