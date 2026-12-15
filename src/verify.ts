@@ -274,13 +274,19 @@ export async function verifyPackage(options: VerifyOptions): Promise<VerifyResul
         ? "UNAVAILABLE"
         : "PASS";
 
+  // Declaring the manifest itself as a payload violates RFC §4.3 / threat T4
+  // regardless of the declared PAP version, so it keeps its FAIL.
+  const manifestSelfReferenceFailure = validation.defects.some(
+    (defect) => defect.code === "pap.package.manifest-self-reference",
+  );
   let integrityPackage: VerificationReport["dimensions"]["integrity"]["package"] = "PASS";
   if (
     validation.compat !== null &&
     structuralFailure &&
     !artifactPathFailure &&
     !declaredPathFailure &&
-    !nestedManifestFailure
+    !nestedManifestFailure &&
+    !manifestSelfReferenceFailure
   ) {
     // The version is unsupported, so a structural mismatch is not evidence
     // about the package: it is the v0.1 schema refusing to interpret another

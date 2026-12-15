@@ -115,3 +115,14 @@ test("a v0.2 manifest outside the v0.1 schema is UNSUPPORTED, not FAIL", () => {
   assert.equal(result.dimensions.integrity.package, "NOT_EVALUATED");
   assert.equal(codes(result).includes("pap.package.schema"), false);
 });
+
+test("a v0.2 package still FAILs when the manifest declares itself", () => {
+  const dir = newerMinorPackage();
+  const value = manifest(dir);
+  value.artifacts[0].path = "assurance-package.json";
+  writeManifest(dir, value);
+
+  const result = report(dir);
+  assert.equal(result.verdict, "FAIL");
+  assert.ok(codes(result).includes("pap.package.manifest-self-reference"));
+});
