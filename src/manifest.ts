@@ -8,7 +8,7 @@
  * always rejected (PAP D5).
  */
 
-import type { JsonObject, LimitName } from "./types.js";
+import type { ClaimKind, JsonObject, LimitName } from "./types.js";
 
 export interface ManifestArtifact {
   id: string;
@@ -65,7 +65,7 @@ export interface Manifest {
   artifacts: ManifestArtifact[];
   inputs: ManifestInput[];
   sources: ManifestSource[];
-  claims: Partial<Record<"provenance" | "relations" | "producerReport" | "reviews", ClaimRef>>;
+  claims: Partial<Record<ClaimKind, ClaimRef>>;
   profile?: { id: string; version: string; closureDigest?: string };
   checkSpecs: CheckSpec[];
   extensions: Record<string, { version: string; critical: boolean; data?: JsonObject }>;

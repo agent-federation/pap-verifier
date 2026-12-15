@@ -19,6 +19,7 @@ import {
 import type { PackageRoot } from "../paths.js";
 import type { Diagnostic, Limits } from "../types.js";
 import type { Diag, Payloads } from "./options.js";
+import { validateRelationEvidenceClaims } from "./relation-evidence.js";
 
 type InputPlanState =
   | { kind: "blocked" }
@@ -456,7 +457,13 @@ export async function loadPayloads(
   }
 
   const declaredSourceIds = new Set(manifest.sources.map((source) => source.id));
-  for (const kind of ["provenance", "relations", "producerReport", "reviews"] as const) {
+  for (const kind of [
+    "provenance",
+    "relations",
+    "producerReport",
+    "reviews",
+    "relationEvidence",
+  ] as const) {
     const ref = manifest.claims[kind];
     if (ref === undefined) continue;
     if (!usablePath(ref.path, "claims/")) {
@@ -541,6 +548,9 @@ export async function loadPayloads(
     result.claims.push(state);
     result.claimMap[kind] = state;
   }
+
+  // Cross-document invariants run only once every claim is decoded.
+  validateRelationEvidenceClaims(result.claimMap, diag);
 
   // Compute only the quoted source ranges; source bytes are not retained.
   const provenance = result.claimMap.provenance?.parsed;
