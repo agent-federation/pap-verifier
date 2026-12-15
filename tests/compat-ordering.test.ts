@@ -1,7 +1,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { domainHash } from "../src/digest.js";
 import { fixtures, root, runPap } from "./support.js";
@@ -68,7 +68,9 @@ test("a newer minor version is UNSUPPORTED, not FAIL", () => {
 test("an unknown v0.2 claim kind cannot turn UNSUPPORTED into FAIL", () => {
   const dir = newerMinorPackage();
   const bytes = Buffer.from(JSON.stringify({ papClaimsVersion: "0.2", bindings: [] }));
-  writeFileSync(path.join(dir, "claims", "relation-evidence.json"), bytes);
+  const claimsDir = path.join(dir, "claims");
+  mkdirSync(claimsDir, { recursive: true });
+  writeFileSync(path.join(claimsDir, "relation-evidence.json"), bytes);
   const value = manifest(dir);
   value.claims.relationEvidence = {
     path: "claims/relation-evidence.json",
@@ -99,4 +101,17 @@ test("the packaged entry point classifies compat the same way", () => {
     packagedReport.dimensions.integrity.package,
     development.dimensions.integrity.package,
   );
+});
+
+test("a v0.2 manifest outside the v0.1 schema is UNSUPPORTED, not FAIL", () => {
+  const dir = newerMinorPackage();
+  const value = manifest(dir);
+  // A v0.2 may legitimately change a field shape that v0.1 rejects.
+  value.package = "not-an-object";
+  writeManifest(dir, value);
+
+  const result = report(dir);
+  assert.equal(result.verdict, "UNSUPPORTED");
+  assert.equal(result.dimensions.integrity.package, "NOT_EVALUATED");
+  assert.equal(codes(result).includes("pap.package.schema"), false);
 });

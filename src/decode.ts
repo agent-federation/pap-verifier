@@ -473,13 +473,15 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
   const unsupportedCriticalExtensions: string[] = [];
   const ignoredExtensions: string[] = [];
   let structural = false;
+  let papVersion: string | null = null;
+  let compat: ManifestValidation["compat"] = null;
 
   const schema = (scope: string, message: string): void => {
+    // The v0.1 schema is not a judgment about a version we do not support.
+    if (compat !== null) return;
     defects.push({ code: "pap.package.schema", scope, message, structural: true });
     structural = true;
   };
-  let papVersion: string | null = null;
-  let compat: ManifestValidation["compat"] = null;
   const unknown = (scope: string, message: string): void => {
     // An unsupported version is not interpreted: a field we do not know may be
     // legitimate there, and must not turn UNSUPPORTED into FAIL (RFC §4.9).

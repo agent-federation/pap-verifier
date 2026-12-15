@@ -275,7 +275,24 @@ export async function verifyPackage(options: VerifyOptions): Promise<VerifyResul
         : "PASS";
 
   let integrityPackage: VerificationReport["dimensions"]["integrity"]["package"] = "PASS";
-  if (structuralFailure || artifactPathFailure || declaredPathFailure || nestedManifestFailure) {
+  if (
+    validation.compat !== null &&
+    structuralFailure &&
+    !artifactPathFailure &&
+    !declaredPathFailure &&
+    !nestedManifestFailure
+  ) {
+    // The version is unsupported, so a structural mismatch is not evidence
+    // about the package: it is the v0.1 schema refusing to interpret another
+    // version. RFC §7.4 keeps FAIL above UNSUPPORTED, so the FAIL rule must not
+    // fire for this reason (RFC §4.9).
+    integrityPackage = "NOT_EVALUATED";
+  } else if (
+    structuralFailure ||
+    artifactPathFailure ||
+    declaredPathFailure ||
+    nestedManifestFailure
+  ) {
     integrityPackage = "FAIL";
   } else if (
     payloads.artifacts.some((artifact) => artifact.status === "missing") ||
