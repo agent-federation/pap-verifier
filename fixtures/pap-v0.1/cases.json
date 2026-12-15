@@ -290,6 +290,31 @@
       }
     },
     {
+      "caseId": "F89-supported-minor",
+      "command": [
+        "verify",
+        ".",
+        "--trust-policy",
+        "../trust-policy/unsigned-valid.json",
+        "--format",
+        "json",
+        "--now",
+        "2026-11-02T00:00:00Z"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "verdict": "PASS",
+        "dimensions": {},
+        "diagnosticCodes": [],
+        "limitationCodes": [],
+        "coverageFull": true,
+        "identityRelations": {
+          "packageIdentity": "differs-from-base"
+        },
+        "diagnosticCodesExact": true
+      }
+    },
+    {
       "caseId": "F11-untrusted-role",
       "command": [
         "verify",

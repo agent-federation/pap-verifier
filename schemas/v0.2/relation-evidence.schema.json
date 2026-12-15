@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:pap:0.2:relation-evidence",
+  "title": "Portable Assurance Package v0.2 relation evidence",
+  "description": "Producer-supplied evidence bindings to a relation instance, a relation type or another evidence record. A binding is a claim, never a verification result: it records that its producer asserts a connection between evidence and a target. Cross-document invariants (target resolution, provenance resolution, target correspondence with a referenced approval) are normative in docs/ontology/spike-b/pap-v0.2/DELTAS.md and are not expressible in this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "papClaimsVersion",
+    "bindings"
+  ],
+  "properties": {
+    "papClaimsVersion": {
+      "const": "0.2"
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/binding"
+      }
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "edge",
+            "relationType",
+            "evidence"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "description": "No independent length cap: the id is bounded by the referenced object (canonical edge id per R2, relation type name, or binding id)."
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "repository",
+            "domain",
+            "tool",
+            "agent"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      }
+    },
+    "semanticScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "repository",
+            "contract",
+            "domain",
+            "path"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    },
+    "validity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "target",
+        "evidenceKind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "evidenceKind": {
+          "enum": [
+            "observation",
+            "declaration",
+            "recognition"
+          ]
+        },
+        "producer": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "repository",
+                "domain",
+                "tool",
+                "agent"
+              ]
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "provenanceRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "semanticScope": {
+          "$ref": "#/$defs/semanticScope"
+        },
+        "validity": {
+          "$ref": "#/$defs/validity"
+        },
+        "recognitionRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "status": {
+          "enum": [
+            "unreviewed",
+            "accepted",
+            "rejected",
+            "disputed"
+          ]
+        },
+        "decisionRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "basis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "evidenceKind": {
+                "const": "recognition"
+              }
+            },
+            "required": [
+              "evidenceKind"
+            ]
+          },
+          "then": {
+            "if": {
+              "required": [
+                "recognitionRef"
+              ]
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "status"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "decisionRef"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "basis"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "producer"
+                    ]
+                  }
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "status"
+              ],
+              "if": {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "accepted",
+                      "rejected",
+                      "disputed"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "producer",
+                  "decisionRef"
+                ],
+                "properties": {
+                  "producer": {
+                    "type": "object"
+                  },
+                  "decisionRef": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "evidenceKind": {
+                "enum": [
+                  "observation",
+                  "declaration"
+                ]
+              }
+            },
+            "required": [
+              "evidenceKind"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "status"
+                  ]
+                },
+                {
+                  "required": [
+                    "decisionRef"
+                  ]
+                },
+                {
+                  "required": [
+                    "recognitionRef"
+                  ]
+                },
+                {
+                  "required": [
+                    "basis"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

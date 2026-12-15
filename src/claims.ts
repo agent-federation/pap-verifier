@@ -8,7 +8,7 @@
  */
 
 import { decodeClaimFile } from "./decode.js";
-import type { Limits } from "./types.js";
+import type { ClaimKind, Limits } from "./types.js";
 
 export interface ProvenanceBinding {
   id: string;
@@ -27,7 +27,13 @@ export interface RelationsClaim {
   kind: "relations";
   entities: { id: string; kind: string }[];
   relations: { name: string; from: string; to: string; inverse?: string }[];
-  edges: { relation: string; from: string; to: string }[];
+  edges: {
+    relation: string;
+    from: string;
+    to: string;
+    edgeId?: string;
+    qualifiers?: Record<string, string>;
+  }[];
 }
 
 export interface ProducerReportClaim {
@@ -42,19 +48,61 @@ export interface ProducerReportClaim {
   }[];
 }
 
+export interface Target {
+  kind: "edge" | "relationType" | "evidence";
+  id: string;
+}
+
+export interface SemanticScope {
+  kind: "repository" | "contract" | "domain" | "path";
+  id: string;
+}
+
+export interface Validity {
+  from?: string;
+  to?: string;
+}
+
 export interface ReviewsClaim {
   kind: "reviews";
   approvals: {
     id: string;
-    reviewer: { identity: string; keyId?: string };
-    decision: "approved" | "rejected";
-    decidedAt: string;
+    reviewer?: { identity: string; keyId?: string };
+    decision: "approved" | "rejected" | "disputed" | "unreviewed";
+    decidedAt?: string;
     scope?: { packageId?: string; artifacts?: string[]; packageIdentity?: string };
     evidence?: { path?: string; digest?: string };
+    target?: Target;
+    semanticScope?: SemanticScope;
+    validity?: Validity;
   }[];
 }
 
-export type ParsedClaim = ProvenanceClaim | RelationsClaim | ProducerReportClaim | ReviewsClaim;
+export interface RelationEvidenceBinding {
+  id: string;
+  target: Target;
+  evidenceKind: "observation" | "declaration" | "recognition";
+  producer?: { kind: "repository" | "domain" | "tool" | "agent"; id: string } | null;
+  provenanceRef?: string;
+  semanticScope?: SemanticScope;
+  validity?: Validity;
+  recognitionRef?: string;
+  status?: "unreviewed" | "accepted" | "rejected" | "disputed";
+  decisionRef?: string;
+  basis?: string;
+}
+
+export interface RelationEvidenceClaim {
+  kind: "relationEvidence";
+  bindings: RelationEvidenceBinding[];
+}
+
+export type ParsedClaim =
+  | ProvenanceClaim
+  | RelationsClaim
+  | ProducerReportClaim
+  | ReviewsClaim
+  | RelationEvidenceClaim;
 
 export interface ClaimIssue {
   code: string;
@@ -70,7 +118,7 @@ export type ClaimParseResult =
     };
 
 export function parseClaimFile(
-  kind: "provenance" | "relations" | "producerReport" | "reviews",
+  kind: ClaimKind,
   bytes: Uint8Array,
   limits: Limits,
   declaredSourceIds: Set<string>,

@@ -18,8 +18,15 @@ import { pathKey, validateDeclaredPath } from "./paths.js";
 import { DIMENSION_ORDER } from "./state.js";
 import { parseRfc3339 } from "./time.js";
 import type { Instant } from "./time.js";
-import { DEFAULT_LIMITS } from "./types.js";
-import type { JsonObject, JsonValue, DimensionName, LimitName, Limits } from "./types.js";
+import { DEFAULT_LIMITS, SUPPORTED_PAP_VERSIONS } from "./types.js";
+import type {
+  ClaimKind,
+  JsonObject,
+  JsonValue,
+  DimensionName,
+  LimitName,
+  Limits,
+} from "./types.js";
 import type {
   CheckSpec,
   Manifest,
@@ -37,9 +44,15 @@ import type {
   ProducerReportClaim,
   ProvenanceBinding,
   ProvenanceClaim,
+  RelationEvidenceClaim,
   RelationsClaim,
   ReviewsClaim,
+  SemanticScope,
+  Target,
+  Validity,
 } from "./claims.js";
+import { canonicalEdgeId } from "./relation-identity.js";
+import { isValidValidity } from "./validity.js";
 
 export class PolicyInvalid extends Error {
   constructor(message: string) {
@@ -59,9 +72,16 @@ const KEY_ALGORITHMS = ["ed25519"] as const;
 const SIGNER_ROLES = ["producer", "reviewer"] as const;
 const NORMALIZATIONS = ["lf", "none"] as const;
 const EXTENSION_KINDS = ["profile", "adapter", "renderer", "checker"] as const;
-const CLAIM_KINDS = ["provenance", "relations", "producerReport", "reviews"] as const;
+const CLAIM_KINDS = [
+  "provenance",
+  "relations",
+  "producerReport",
+  "reviews",
+  "relationEvidence",
+] as const;
 const CLAIM_OUTCOMES = ["PASS", "FAIL", "UNSUPPORTED", "NOT_EVALUATED"] as const;
 const REVIEW_DECISIONS = ["approved", "rejected"] as const;
+const REVIEW_DECISIONS_V2 = ["approved", "rejected", "disputed", "unreviewed"] as const;
 const LIMIT_NAMES = Object.keys(DEFAULT_LIMITS) as LimitName[];
 
 export function isObject(value: JsonValue | undefined): value is JsonObject {
@@ -513,7 +533,7 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
     schema("$.papVersion", "papVersion must be a canonical major.minor string");
   } else {
     papVersion = rawVersion;
-    if (rawVersion === "0.1") {
+    if ((SUPPORTED_PAP_VERSIONS as readonly string[]).includes(rawVersion)) {
       // supported
     } else if (rawVersion.startsWith("0.")) {
       compat = "minor-newer";
@@ -1198,7 +1218,7 @@ function emptyValidation(
 // Claim files (Appendix D)
 
 export function decodeClaimFile(
-  kind: "provenance" | "relations" | "producerReport" | "reviews",
+  kind: ClaimKind,
   bytes: Uint8Array,
   limits: Limits,
   declaredSourceIds: Set<string>,
@@ -1233,7 +1253,12 @@ export function decodeClaimFile(
       message: "claim file papClaimsVersion must be a string",
     };
   }
-  if (version !== "0.1") {
+  const v2Kind = kind === "relations" || kind === "reviews" || kind === "relationEvidence";
+  const supportedVersion =
+    kind === "relationEvidence"
+      ? version === "0.2"
+      : version === "0.1" || (version === "0.2" && v2Kind);
+  if (!supportedVersion) {
     return {
       ok: false,
       failure: "unsupported-version",
@@ -1244,11 +1269,13 @@ export function decodeClaimFile(
     case "provenance":
       return parseProvenance(value, limits, declaredSourceIds);
     case "relations":
-      return parseRelations(value, limits);
+      return parseRelations(value, limits, version);
     case "producerReport":
       return parseProducerReport(value);
     case "reviews":
-      return parseReviews(value);
+      return parseReviews(value, version);
+    case "relationEvidence":
+      return parseRelationEvidence(value, limits);
   }
 }
 
@@ -1351,7 +1378,7 @@ function parseProvenance(
   return { ok: true, claim: { kind: "provenance", bindings }, issues };
 }
 
-function parseRelations(value: JsonObject, limits: Limits): ClaimParseResult {
+function parseRelations(value: JsonObject, limits: Limits, version: string): ClaimParseResult {
   const unknown = allowedOnly(
     value,
     ["papClaimsVersion", "entities", "relations", "edges"],
@@ -1421,12 +1448,16 @@ function parseRelations(value: JsonObject, limits: Limits): ClaimParseResult {
       ...(typeof raw.inverse === "string" ? { inverse: raw.inverse } : {}),
     });
   }
+  const edgeIdentities = new Set<string>();
   for (let index = 0; index < value.edges.length; index += 1) {
     const raw = value.edges[index];
     const scope = `relations.edges[${index}]`;
     if (!isObject(raw)) return fail(`${scope} must be an object`);
-    if (allowedOnly(raw, ["relation", "from", "to"], scope) !== null)
-      return fail(`${scope} has unknown fields`);
+    const edgeFields =
+      version === "0.2"
+        ? ["relation", "from", "to", "edgeId", "qualifiers"]
+        : ["relation", "from", "to"];
+    if (allowedOnly(raw, edgeFields, scope) !== null) return fail(`${scope} has unknown fields`);
     if (
       typeof raw.relation !== "string" ||
       raw.relation.length === 0 ||
@@ -1440,7 +1471,50 @@ function parseRelations(value: JsonObject, limits: Limits): ClaimParseResult {
     ) {
       return fail(`${scope} is invalid`);
     }
-    edges.push({ relation: raw.relation, from: raw.from, to: raw.to });
+    let edgeId: string | undefined;
+    if (raw.edgeId !== undefined) {
+      if (version !== "0.2" || typeof raw.edgeId !== "string" || raw.edgeId.length === 0) {
+        return fail(`${scope}.edgeId is invalid`);
+      }
+      edgeId = raw.edgeId;
+    }
+    let qualifiers: Record<string, string> | undefined;
+    if (raw.qualifiers !== undefined) {
+      if (version !== "0.2" || !isObject(raw.qualifiers)) {
+        return fail(`${scope}.qualifiers is invalid`);
+      }
+      const entries = Object.entries(raw.qualifiers);
+      if (entries.length > 16) return fail(`${scope}.qualifiers has too many entries`);
+      qualifiers = {};
+      for (const [key, qualifier] of entries) {
+        if (
+          !/^[A-Za-z][A-Za-z0-9._-]{0,63}$/.test(key) ||
+          typeof qualifier !== "string" ||
+          qualifier.length > 256
+        ) {
+          return fail(`${scope}.qualifiers is invalid`);
+        }
+        qualifiers[key] = qualifier;
+      }
+    }
+    const edge = {
+      relation: raw.relation,
+      from: raw.from,
+      to: raw.to,
+      ...(edgeId === undefined ? {} : { edgeId }),
+      ...(qualifiers === undefined ? {} : { qualifiers }),
+    };
+    if (version === "0.2") {
+      const identity = canonicalEdgeId(edge, relations);
+      if (edgeId !== undefined && edgeId !== identity) {
+        return fail(`${scope}.edgeId does not match its canonical identity`);
+      }
+      if (edgeIdentities.has(identity)) {
+        return fail(`${scope} duplicates edge identity ${identity}`);
+      }
+      edgeIdentities.add(identity);
+    }
+    edges.push(edge);
   }
   return { ok: true, claim: { kind: "relations", entities, relations, edges }, issues: [] };
 }
@@ -1560,7 +1634,49 @@ function parseProducerReport(value: JsonObject): ClaimParseResult {
   };
 }
 
-function parseReviews(value: JsonObject): ClaimParseResult {
+function parseTarget(raw: JsonValue | undefined, scope: string): Target | string {
+  if (!isObject(raw)) return `${scope} must be an object`;
+  if (allowedOnly(raw, ["kind", "id"], scope) !== null) return `${scope} has unknown fields`;
+  if (
+    !isOneOf(raw.kind, ["edge", "relationType", "evidence"] as const) ||
+    typeof raw.id !== "string" ||
+    raw.id.length === 0
+  ) {
+    return `${scope} is invalid`;
+  }
+  return { kind: raw.kind, id: raw.id };
+}
+
+function parseSemanticScope(raw: JsonValue | undefined, scope: string): SemanticScope | string {
+  if (!isObject(raw)) return `${scope} must be an object`;
+  if (allowedOnly(raw, ["kind", "id"], scope) !== null) return `${scope} has unknown fields`;
+  if (
+    !isOneOf(raw.kind, ["repository", "contract", "domain", "path"] as const) ||
+    typeof raw.id !== "string" ||
+    raw.id.length === 0
+  ) {
+    return `${scope} is invalid`;
+  }
+  return { kind: raw.kind, id: raw.id };
+}
+
+function parseValidity(raw: JsonValue | undefined, scope: string): Validity | string {
+  if (!isObject(raw)) return `${scope} must be an object`;
+  if (allowedOnly(raw, ["from", "to"], scope) !== null) return `${scope} has unknown fields`;
+  for (const bound of [raw.from, raw.to]) {
+    if (bound !== undefined && (typeof bound !== "string" || parseRfc3339(bound) === null)) {
+      return `${scope} must contain RFC 3339 bounds`;
+    }
+  }
+  const validity: Validity = {
+    ...(typeof raw.from === "string" ? { from: raw.from } : {}),
+    ...(typeof raw.to === "string" ? { to: raw.to } : {}),
+  };
+  if (!isValidValidity(validity)) return `${scope} must satisfy from < to as instants`;
+  return validity;
+}
+
+function parseReviews(value: JsonObject, version: string): ClaimParseResult {
   const unknown = allowedOnly(value, ["papClaimsVersion", "approvals"], "reviews");
   if (unknown !== null) return fail(unknown);
   if (!Array.isArray(value.approvals)) return fail("reviews.approvals must be an array");
@@ -1570,42 +1686,83 @@ function parseReviews(value: JsonObject): ClaimParseResult {
     const raw = value.approvals[index];
     const scope = `reviews.approvals[${index}]`;
     if (!isObject(raw)) return fail(`${scope} must be an object`);
-    if (
-      allowedOnly(raw, ["id", "reviewer", "decision", "decidedAt", "scope", "evidence"], scope) !==
-      null
-    ) {
-      return fail(`${scope} has unknown fields`);
-    }
+    const fields =
+      version === "0.2"
+        ? [
+            "id",
+            "reviewer",
+            "decision",
+            "decidedAt",
+            "scope",
+            "evidence",
+            "target",
+            "semanticScope",
+            "validity",
+          ]
+        : ["id", "reviewer", "decision", "decidedAt", "scope", "evidence"];
+    if (allowedOnly(raw, fields, scope) !== null) return fail(`${scope} has unknown fields`);
+
     const approvalId = raw.id;
     const decision = raw.decision;
     const decidedAt = raw.decidedAt;
     const reviewer = raw.reviewer;
-    if (
-      typeof approvalId !== "string" ||
-      approvalId.length === 0 ||
-      approvalId.length > 256 ||
-      !isObject(reviewer) ||
-      !isOneOf(decision, REVIEW_DECISIONS) ||
-      typeof decidedAt !== "string" ||
-      parseRfc3339(decidedAt) === null
-    ) {
-      return fail(`${scope} is invalid`);
+
+    if (version === "0.1") {
+      if (
+        typeof approvalId !== "string" ||
+        approvalId.length === 0 ||
+        approvalId.length > 256 ||
+        !isObject(reviewer) ||
+        !isOneOf(decision, REVIEW_DECISIONS) ||
+        typeof decidedAt !== "string" ||
+        parseRfc3339(decidedAt) === null
+      ) {
+        return fail(`${scope} is invalid`);
+      }
+    } else {
+      if (
+        typeof approvalId !== "string" ||
+        approvalId.length === 0 ||
+        approvalId.length > 256 ||
+        !isOneOf(decision, REVIEW_DECISIONS_V2)
+      ) {
+        return fail(`${scope} is invalid`);
+      }
+      if (decision !== "unreviewed" && (reviewer === undefined || decidedAt === undefined)) {
+        return fail(`${scope} requires reviewer and decidedAt`);
+      }
+      if (
+        decidedAt !== undefined &&
+        (typeof decidedAt !== "string" || parseRfc3339(decidedAt) === null)
+      ) {
+        return fail(`${scope}.decidedAt is invalid`);
+      }
     }
     if (seen.has(approvalId)) return fail(`${scope}.id is duplicated`);
     seen.add(approvalId);
-    if (allowedOnly(reviewer, ["identity", "keyId"], `${scope}.reviewer`) !== null) {
-      return fail(`${scope}.reviewer has unknown fields`);
+
+    let parsedReviewer: ReviewsClaim["approvals"][number]["reviewer"];
+    if (reviewer !== undefined) {
+      if (!isObject(reviewer)) return fail(`${scope}.reviewer must be an object`);
+      if (allowedOnly(reviewer, ["identity", "keyId"], `${scope}.reviewer`) !== null) {
+        return fail(`${scope}.reviewer has unknown fields`);
+      }
+      if (
+        typeof reviewer.identity !== "string" ||
+        !IDENTITY.test(reviewer.identity) ||
+        (reviewer.keyId !== undefined &&
+          (typeof reviewer.keyId !== "string" ||
+            reviewer.keyId.length === 0 ||
+            reviewer.keyId.length > 256))
+      ) {
+        return fail(`${scope}.reviewer is invalid`);
+      }
+      parsedReviewer = {
+        identity: reviewer.identity,
+        ...(typeof reviewer.keyId === "string" ? { keyId: reviewer.keyId } : {}),
+      };
     }
-    if (
-      typeof reviewer.identity !== "string" ||
-      !IDENTITY.test(reviewer.identity) ||
-      (reviewer.keyId !== undefined &&
-        (typeof reviewer.keyId !== "string" ||
-          reviewer.keyId.length === 0 ||
-          reviewer.keyId.length > 256))
-    ) {
-      return fail(`${scope}.reviewer is invalid`);
-    }
+
     let reviewScope: ReviewsClaim["approvals"][number]["scope"];
     if (raw.scope !== undefined) {
       if (!isObject(raw.scope)) return fail(`${scope}.scope must be an object`);
@@ -1656,19 +1813,222 @@ function parseReviews(value: JsonObject): ClaimParseResult {
       if (typeof raw.evidence.path === "string") evidence.path = raw.evidence.path;
       if (typeof raw.evidence.digest === "string") evidence.digest = raw.evidence.digest;
     }
+
+    let target: Target | undefined;
+    if (version === "0.2") {
+      const parsedTarget = parseTarget(raw.target, `${scope}.target`);
+      if (typeof parsedTarget === "string") return fail(parsedTarget);
+      target = parsedTarget;
+    }
+    let semanticScope: SemanticScope | undefined;
+    if (raw.semanticScope !== undefined) {
+      const parsed = parseSemanticScope(raw.semanticScope, `${scope}.semanticScope`);
+      if (typeof parsed === "string") return fail(parsed);
+      semanticScope = parsed;
+    }
+    let validity: Validity | undefined;
+    if (raw.validity !== undefined) {
+      const parsed = parseValidity(raw.validity, `${scope}.validity`);
+      if (typeof parsed === "string") return fail(parsed);
+      validity = parsed;
+    }
+
     approvals.push({
       id: approvalId,
-      reviewer: {
-        identity: reviewer.identity,
-        ...(typeof reviewer.keyId === "string" ? { keyId: reviewer.keyId } : {}),
-      },
+      ...(parsedReviewer === undefined ? {} : { reviewer: parsedReviewer }),
       decision,
-      decidedAt,
+      ...(typeof decidedAt === "string" ? { decidedAt } : {}),
       ...(reviewScope === undefined ? {} : { scope: reviewScope }),
       ...(evidence === undefined ? {} : { evidence }),
+      ...(target === undefined ? {} : { target }),
+      ...(semanticScope === undefined ? {} : { semanticScope }),
+      ...(validity === undefined ? {} : { validity }),
     });
   }
   return { ok: true, claim: { kind: "reviews", approvals }, issues: [] };
+}
+
+function parseRelationEvidence(value: JsonObject, limits: Limits): ClaimParseResult {
+  const unknown = allowedOnly(value, ["papClaimsVersion", "bindings"], "relationEvidence");
+  if (unknown !== null) return fail(unknown);
+  if (!Array.isArray(value.bindings)) {
+    return fail("relationEvidence.bindings must be an array");
+  }
+  if (value.bindings.length > limits.relationEvidenceBindings) {
+    return { ok: false, failure: "limit", message: "relation evidence binding limit exceeded" };
+  }
+  const bindings: RelationEvidenceClaim["bindings"] = [];
+  const seen = new Set<string>();
+  for (let index = 0; index < value.bindings.length; index += 1) {
+    const raw = value.bindings[index];
+    const scope = `relationEvidence.bindings[${index}]`;
+    if (!isObject(raw)) return fail(`${scope} must be an object`);
+    if (
+      allowedOnly(
+        raw,
+        [
+          "id",
+          "target",
+          "evidenceKind",
+          "producer",
+          "provenanceRef",
+          "semanticScope",
+          "validity",
+          "recognitionRef",
+          "status",
+          "decisionRef",
+          "basis",
+        ],
+        scope,
+      ) !== null
+    ) {
+      return fail(`${scope} has unknown fields`);
+    }
+    if (typeof raw.id !== "string" || raw.id.length === 0 || raw.id.length > 256) {
+      return fail(`${scope}.id is invalid`);
+    }
+    if (seen.has(raw.id)) return fail(`${scope}.id is duplicated`);
+    seen.add(raw.id);
+
+    const target = parseTarget(raw.target, `${scope}.target`);
+    if (typeof target === "string") return fail(target);
+    if (target.kind === "evidence" && target.id === raw.id) {
+      return fail(`${scope}.target must not reference itself`);
+    }
+    if (!isOneOf(raw.evidenceKind, ["observation", "declaration", "recognition"] as const)) {
+      return fail(`${scope}.evidenceKind is invalid`);
+    }
+
+    let producer: RelationEvidenceClaim["bindings"][number]["producer"];
+    if (raw.producer !== undefined) {
+      if (raw.producer === null) {
+        producer = null;
+      } else {
+        if (!isObject(raw.producer)) return fail(`${scope}.producer is invalid`);
+        if (allowedOnly(raw.producer, ["kind", "id"], `${scope}.producer`) !== null) {
+          return fail(`${scope}.producer has unknown fields`);
+        }
+        if (
+          !isOneOf(raw.producer.kind, ["repository", "domain", "tool", "agent"] as const) ||
+          typeof raw.producer.id !== "string" ||
+          raw.producer.id.length === 0 ||
+          raw.producer.id.length > 256
+        ) {
+          return fail(`${scope}.producer is invalid`);
+        }
+        producer = { kind: raw.producer.kind, id: raw.producer.id };
+      }
+    }
+
+    let provenanceRef: string | undefined;
+    if (raw.provenanceRef !== undefined) {
+      if (
+        typeof raw.provenanceRef !== "string" ||
+        raw.provenanceRef.length === 0 ||
+        raw.provenanceRef.length > 256
+      ) {
+        return fail(`${scope}.provenanceRef is invalid`);
+      }
+      provenanceRef = raw.provenanceRef;
+    }
+
+    let semanticScope: SemanticScope | undefined;
+    if (raw.semanticScope !== undefined) {
+      const parsed = parseSemanticScope(raw.semanticScope, `${scope}.semanticScope`);
+      if (typeof parsed === "string") return fail(parsed);
+      semanticScope = parsed;
+    }
+    let validity: Validity | undefined;
+    if (raw.validity !== undefined) {
+      const parsed = parseValidity(raw.validity, `${scope}.validity`);
+      if (typeof parsed === "string") return fail(parsed);
+      validity = parsed;
+    }
+
+    let recognitionRef: string | undefined;
+    if (raw.recognitionRef !== undefined) {
+      if (
+        typeof raw.recognitionRef !== "string" ||
+        raw.recognitionRef.length === 0 ||
+        raw.recognitionRef.length > 256
+      ) {
+        return fail(`${scope}.recognitionRef is invalid`);
+      }
+      recognitionRef = raw.recognitionRef;
+    }
+    let status: RelationEvidenceClaim["bindings"][number]["status"];
+    if (raw.status !== undefined) {
+      if (!isOneOf(raw.status, ["unreviewed", "accepted", "rejected", "disputed"] as const)) {
+        return fail(`${scope}.status is invalid`);
+      }
+      status = raw.status;
+    }
+    let decisionRef: string | undefined;
+    if (raw.decisionRef !== undefined) {
+      if (
+        typeof raw.decisionRef !== "string" ||
+        raw.decisionRef.length === 0 ||
+        raw.decisionRef.length > 256
+      ) {
+        return fail(`${scope}.decisionRef is invalid`);
+      }
+      decisionRef = raw.decisionRef;
+    }
+    let basis: string | undefined;
+    if (raw.basis !== undefined) {
+      if (typeof raw.basis !== "string" || raw.basis.length === 0 || raw.basis.length > 4096) {
+        return fail(`${scope}.basis is invalid`);
+      }
+      basis = raw.basis;
+    }
+
+    if (raw.evidenceKind === "recognition") {
+      if (recognitionRef !== undefined) {
+        if (
+          status !== undefined ||
+          decisionRef !== undefined ||
+          basis !== undefined ||
+          raw.producer !== undefined
+        ) {
+          return fail(
+            `${scope}: recognitionRef cannot be combined with status, decisionRef, basis or producer`,
+          );
+        }
+      } else {
+        if (status === undefined) {
+          return fail(`${scope}: recognition requires recognitionRef or status`);
+        }
+        if (status !== "unreviewed" && (producer === undefined || producer === null)) {
+          return fail(`${scope}: a decided recognition requires a non-null producer`);
+        }
+        if (status !== "unreviewed" && decisionRef === undefined) {
+          return fail(`${scope}: a decided recognition requires decisionRef`);
+        }
+      }
+    } else if (
+      recognitionRef !== undefined ||
+      status !== undefined ||
+      decisionRef !== undefined ||
+      basis !== undefined
+    ) {
+      return fail(`${scope}: recognition fields are only valid for evidenceKind recognition`);
+    }
+
+    bindings.push({
+      id: raw.id,
+      target,
+      evidenceKind: raw.evidenceKind,
+      ...(producer === undefined ? {} : { producer }),
+      ...(provenanceRef === undefined ? {} : { provenanceRef }),
+      ...(semanticScope === undefined ? {} : { semanticScope }),
+      ...(validity === undefined ? {} : { validity }),
+      ...(recognitionRef === undefined ? {} : { recognitionRef }),
+      ...(status === undefined ? {} : { status }),
+      ...(decisionRef === undefined ? {} : { decisionRef }),
+      ...(basis === undefined ? {} : { basis }),
+    });
+  }
+  return { ok: true, claim: { kind: "relationEvidence", bindings }, issues: [] };
 }
 
 // ---------------------------------------------------------------------------

@@ -118,7 +118,12 @@ export interface CheckRecord {
   diagnostics: CheckDiagnostic[];
 }
 
-export type ClaimKind = "provenance" | "relations" | "producerReport" | "reviews";
+export type ClaimKind =
+  | "provenance"
+  | "relations"
+  | "producerReport"
+  | "reviews"
+  | "relationEvidence";
 
 export interface PackageRef {
   id?: string;
@@ -235,6 +240,7 @@ export type LimitName =
   | "provenanceBindings"
   | "relationEntities"
   | "relationEdges"
+  | "relationEvidenceBindings"
   | "signatureEnvelopes";
 
 export interface Limits {
@@ -251,6 +257,7 @@ export interface Limits {
   provenanceBindings: number;
   relationEntities: number;
   relationEdges: number;
+  relationEvidenceBindings: number;
   signatureEnvelopes: number;
 }
 
@@ -268,12 +275,13 @@ export const DEFAULT_LIMITS: Limits = {
   provenanceBindings: 100_000,
   relationEntities: 100_000,
   relationEdges: 1_000_000,
+  relationEvidenceBindings: 100_000,
   signatureEnvelopes: 32,
 };
 
 export const VERIFIER_ID = "pap.verifier.reference";
 export const VERIFIER_VERSION = "0.1.0";
-export const SUPPORTED_PAP_VERSIONS = ["0.1"] as const;
+export const SUPPORTED_PAP_VERSIONS = ["0.1", "0.2"] as const;
 export const REPORT_VERSION = "0.1";
 export const ZERO_DIGEST =
   "sha256:0000000000000000000000000000000000000000000000000000000000000000";

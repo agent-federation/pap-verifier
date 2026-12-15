@@ -258,6 +258,13 @@ export function evaluateTrust(options: {
   };
 }
 
+/** Only an approval without a target can be package-level human review (A5). */
+export function isPackageLevelApproval(approval: {
+  target?: { kind: string; id: string };
+}): boolean {
+  return approval.target === undefined;
+}
+
 function evaluateHumanReview(options: {
   policy: TrustPolicy | undefined;
   evaluatedAt: Instant;
@@ -297,6 +304,13 @@ function evaluateHumanReview(options: {
   let anyStale = false;
   let anyRejected = false;
   for (const approval of reviews.approvals) {
+    // A target-scoped approval is evidence about that relation only; it is
+    // never aggregated into package-level human review (contract A5).
+    if (!isPackageLevelApproval(approval)) continue;
+    if (approval.reviewer === undefined || approval.decidedAt === undefined) {
+      anyBindingInvalid = true;
+      continue;
+    }
     let inScope = false;
     if (approval.scope?.packageIdentity !== undefined) {
       inScope = approval.scope.packageIdentity === options.packageIdentity;
@@ -316,6 +330,11 @@ function evaluateHumanReview(options: {
       anyRejected = true;
       continue;
     }
+    if (approval.decision !== "approved") {
+      // `disputed`/`unreviewed` are not a package-level approval.
+      anyBindingInvalid = true;
+      continue;
+    }
     const decidedAt = parseTime(approval.decidedAt);
     if (decidedAt === null) {
       anyStale = true;
@@ -328,9 +347,9 @@ function evaluateHumanReview(options: {
       anyStale = true;
       continue;
     }
+    const reviewer = approval.reviewer;
     const recognized = options.policy.signers.some(
-      (signer) =>
-        signer.identity === approval.reviewer.identity && signer.allowedRoles.includes("reviewer"),
+      (signer) => signer.identity === reviewer.identity && signer.allowedRoles.includes("reviewer"),
     );
     if (!recognized) {
       anyUnrecognized = true;
