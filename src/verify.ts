@@ -274,8 +274,31 @@ export async function verifyPackage(options: VerifyOptions): Promise<VerifyResul
         ? "UNAVAILABLE"
         : "PASS";
 
+  // Declaring the manifest itself as a payload violates RFC §4.3 / threat T4
+  // regardless of the declared PAP version, so it keeps its FAIL.
+  const manifestSelfReferenceFailure = validation.defects.some(
+    (defect) => defect.code === "pap.package.manifest-self-reference",
+  );
   let integrityPackage: VerificationReport["dimensions"]["integrity"]["package"] = "PASS";
-  if (structuralFailure || artifactPathFailure || declaredPathFailure || nestedManifestFailure) {
+  if (
+    validation.compat !== null &&
+    structuralFailure &&
+    !artifactPathFailure &&
+    !declaredPathFailure &&
+    !nestedManifestFailure &&
+    !manifestSelfReferenceFailure
+  ) {
+    // The version is unsupported, so a structural mismatch is not evidence
+    // about the package: it is the v0.1 schema refusing to interpret another
+    // version. RFC §7.4 keeps FAIL above UNSUPPORTED, so the FAIL rule must not
+    // fire for this reason (RFC §4.9).
+    integrityPackage = "NOT_EVALUATED";
+  } else if (
+    structuralFailure ||
+    artifactPathFailure ||
+    declaredPathFailure ||
+    nestedManifestFailure
+  ) {
     integrityPackage = "FAIL";
   } else if (
     payloads.artifacts.some((artifact) => artifact.status === "missing") ||
