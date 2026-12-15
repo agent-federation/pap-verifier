@@ -1998,11 +1998,11 @@ function parseRelationEvidence(value: JsonObject, limits: Limits): ClaimParseRes
         if (status === undefined) {
           return fail(`${scope}: recognition requires recognitionRef or status`);
         }
+        if (decisionRef === undefined) {
+          return fail(`${scope}: an inline recognition requires decisionRef`);
+        }
         if (status !== "unreviewed" && (producer === undefined || producer === null)) {
           return fail(`${scope}: a decided recognition requires a non-null producer`);
-        }
-        if (status !== "unreviewed" && decisionRef === undefined) {
-          return fail(`${scope}: a decided recognition requires decisionRef`);
         }
       }
     } else if (

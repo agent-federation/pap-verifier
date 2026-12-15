@@ -234,7 +234,8 @@
             },
             "else": {
               "required": [
-                "status"
+                "status",
+                "decisionRef"
               ],
               "if": {
                 "properties": {
@@ -252,17 +253,18 @@
               },
               "then": {
                 "required": [
-                  "producer",
-                  "decisionRef"
+                  "producer"
                 ],
                 "properties": {
                   "producer": {
                     "type": "object"
-                  },
-                  "decisionRef": {
-                    "type": "string",
-                    "minLength": 1
                   }
+                }
+              },
+              "properties": {
+                "decisionRef": {
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             }

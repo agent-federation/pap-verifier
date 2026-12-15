@@ -92,6 +92,12 @@ test("relation evidence enforces recognition forms", () => {
   );
   assert.equal(
     parseEvidence([{ ...base, evidenceKind: "recognition", status: "unreviewed" }]).ok,
+    false,
+  );
+  assert.equal(
+    parseEvidence([
+      { ...base, evidenceKind: "recognition", status: "unreviewed", decisionRef: "pending" },
+    ]).ok,
     true,
   );
 });
