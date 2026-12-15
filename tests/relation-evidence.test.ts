@@ -132,6 +132,18 @@ test("relation evidence rejects self-targets and instant-invalid validity", () =
   );
 });
 
+test("relation evidence rejects unknown fields", () => {
+  const parsed = parseEvidence([
+    {
+      id: "binding-1",
+      target: { kind: "edge", id: "rel:a:consumes:b" },
+      evidenceKind: "observation",
+      unexpected: true,
+    },
+  ]);
+  assert.equal(parsed.ok, false);
+});
+
 test("relation evidence honours its binding limit", () => {
   const parsed = parseEvidence(
     [
@@ -325,6 +337,23 @@ test("cross-document provenance and recognition references resolve or invalidate
   assert.equal(
     run([binding({ evidenceKind: "recognition", recognitionRef: "approval-1" })], { reviews })
       .evidence.invalid,
+    undefined,
+  );
+  // A reference to an unreviewed approval with no reviewer is still valid.
+  const unreviewed = claimState("reviews", {
+    kind: "reviews",
+    approvals: [
+      {
+        id: "approval-1",
+        decision: "unreviewed",
+        target: { kind: "edge", id: "rel:a:consumes:b" },
+      },
+    ],
+  });
+  assert.equal(
+    run([binding({ evidenceKind: "recognition", recognitionRef: "approval-1" })], {
+      reviews: unreviewed,
+    }).evidence.invalid,
     undefined,
   );
   assert.equal(
