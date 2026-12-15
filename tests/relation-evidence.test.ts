@@ -380,3 +380,84 @@ test("target-scoped approvals are not package-level human review", () => {
   assert.equal(isPackageLevelApproval({}), true);
   assert.equal(isPackageLevelApproval({ target: { kind: "edge", id: "rel:a:consumes:b" } }), false);
 });
+
+test("remaining identity and target edge cases", () => {
+  // V6: duplicate binding ids.
+  assert.equal(
+    parseEvidence([
+      {
+        id: "binding-1",
+        target: { kind: "edge", id: "rel:a:consumes:b" },
+        evidenceKind: "observation",
+      },
+      {
+        id: "binding-1",
+        target: { kind: "edge", id: "rel:a:consumes:c" },
+        evidenceKind: "observation",
+      },
+    ]).ok,
+    false,
+  );
+  // V22: equal bounds are an empty interval, not a valid one.
+  assert.equal(
+    parseEvidence([
+      {
+        id: "binding-1",
+        target: { kind: "edge", id: "rel:a:consumes:b" },
+        evidenceKind: "observation",
+        validity: { from: "2026-01-01T00:00:00Z", to: "2026-01-01T00:00:00Z" },
+      },
+    ]).ok,
+    false,
+  );
+
+  // V8: a two-binding cycle is allowed but never traversed.
+  const evidence = claimState("relationEvidence", {
+    kind: "relationEvidence",
+    bindings: [
+      {
+        id: "binding-1",
+        target: { kind: "evidence", id: "binding-2" },
+        evidenceKind: "observation",
+      },
+      {
+        id: "binding-2",
+        target: { kind: "evidence", id: "binding-1" },
+        evidenceKind: "observation",
+      },
+    ],
+  });
+  const claimMap: Partial<Record<ClaimKind, ClaimState>> = { relationEvidence: evidence };
+  validateRelationEvidenceClaims(claimMap, () => {});
+  assert.equal(evidence.invalid, undefined);
+
+  // V15: a relationType approval does not cover an edge binding.
+  const reviews = claimState("reviews", {
+    kind: "reviews",
+    approvals: [
+      {
+        id: "approval-1",
+        decision: "approved",
+        reviewer: { identity: "domain:assurance" },
+        decidedAt: "2026-11-05T00:00:00Z",
+        target: { kind: "relationType", id: "consumes" },
+      },
+    ],
+  });
+  const mismatch = claimState("relationEvidence", {
+    kind: "relationEvidence",
+    bindings: [
+      {
+        id: "binding-1",
+        target: { kind: "edge", id: "rel:a:consumes:b" },
+        evidenceKind: "recognition",
+        recognitionRef: "approval-1",
+      },
+    ],
+  });
+  validateRelationEvidenceClaims(
+    { relations: relationsClaim(), reviews, relationEvidence: mismatch },
+    () => {},
+  );
+  assert.equal(mismatch.invalid, true);
+});
