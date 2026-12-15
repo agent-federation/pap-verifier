@@ -8,10 +8,11 @@
 import type { RelationsClaim } from "./claims.js";
 
 const UNRESERVED = /[A-Za-z0-9\-._~]/;
+const ENCODER = new TextEncoder();
 
 export function percentEncode(value: string): string {
   let out = "";
-  for (const byte of new TextEncoder().encode(value)) {
+  for (const byte of ENCODER.encode(value)) {
     const char = String.fromCharCode(byte);
     out +=
       byte < 0x80 && UNRESERVED.test(char)
