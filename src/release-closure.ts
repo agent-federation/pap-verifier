@@ -168,10 +168,13 @@ export function implementationDigestOf(
     seen.add(file.path);
   }
   // JCS over a flat, ASCII-only object: keys sorted by UTF-16 code unit, no
-  // numbers, no strings needing escapes. Written out rather than imported for
-  // the reason given on `domainDigest`; `ImplementationIdentity` values come
-  // from `src/types.ts`, whose charset the corpus already fixes.
-  const canonical = `{"files":${JSON.stringify(ordered)},"id":${JSON.stringify(
+  // numbers, no strings needing escapes. Project each file to an explicit
+  // `path`/`sha256` object so the canonical bytes do not depend on the caller's
+  // property insertion order. Written out rather than imported for the reason
+  // given on `domainDigest`; `ImplementationIdentity` values come from
+  // `src/types.ts`, whose charset the corpus already fixes.
+  const projected = ordered.map((file) => ({ path: file.path, sha256: file.sha256 }));
+  const canonical = `{"files":${JSON.stringify(projected)},"id":${JSON.stringify(
     identity.id,
   )},"scheme":${JSON.stringify(IMPLEMENTATION_DIGEST_SCHEME)},"version":${JSON.stringify(
     identity.version,

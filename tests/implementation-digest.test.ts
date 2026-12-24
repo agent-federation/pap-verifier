@@ -119,7 +119,7 @@ test("bake refuses a tree with no released closure instead of hashing a constant
   cpSync(path.join(root, "scripts"), path.join(fake, "scripts"), { recursive: true });
   cpSync(path.join(root, "src"), path.join(fake, "src"), { recursive: true });
   cpSync(path.join(root, "package.json"), path.join(fake, "package.json"));
-  symlinkSync(path.join(root, "node_modules"), path.join(fake, "node_modules"), "dir");
+  symlinkSync(path.join(root, "node_modules"), path.join(fake, "node_modules"), "junction");
   const script = path.join(fake, "scripts", "build-digest.ts");
   const result = spawnSync("bun", [script, "bake"], { cwd: fake, encoding: "utf8" });
   assert.equal(result.status, 1, "bake must fail closed when the closure is absent");
@@ -280,6 +280,17 @@ test("a non-literal identity constant fails loudly rather than being guessed", (
   assert.throws(() => identityFromTypesFile(file), /must be initialised with a string literal/);
   writeFileSync(file, 'export const VERIFIER_CONTACT = "x";\n', "utf8");
   assert.throws(() => identityFromTypesFile(file), /no exported VERIFIER_ID or VERIFIER_VERSION/);
+});
+
+test("the canonical projection does not depend on caller key insertion order", () => {
+  const identity = identityFromTypesFile(path.join(root, "src", "types.ts"));
+  const files = releaseClosureHashes(root);
+  const reversedKeys = files.map((file) => ({ sha256: file.sha256, path: file.path }));
+  assert.equal(
+    implementationDigestOf(identity, reversedKeys),
+    implementationDigestOf(identity, files),
+    "the JCS projection must emit path then sha256 regardless of object key order",
+  );
 });
 
 test("a changed byte in a shipped module changes the digest", () => {
