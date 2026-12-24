@@ -197,6 +197,37 @@ export function treeHash(dir: string): string {
 }
 
 /**
+ * Resolve an executable to an absolute path before spawning it. The harness runs
+ * under Bun, so `Bun.which` resolves the same PATH the caller has; a missing
+ * tool fails closed instead of falling back to a bare name (which could resolve
+ * relative to the wrong directory or a writable PATH entry).
+ */
+function resolveExecutable(command: "node" | "npm"): string {
+  const runtime = (globalThis as { Bun?: { which(name: string): string | null } }).Bun;
+  const resolved = runtime?.which(command);
+  if (resolved === null || resolved === undefined) {
+    throw new Error(`H2 harness cannot locate ${command} on PATH`);
+  }
+  return resolved;
+}
+
+/** A minimal child environment, preserving only what Windows process startup needs. */
+function isolatedEnv(values: {
+  PATH: string;
+  HOME: string;
+  TMPDIR: string;
+}): Record<string, string> {
+  const env: Record<string, string> = { ...values };
+  if (process.platform === "win32") {
+    for (const key of ["SystemRoot", "windir"] as const) {
+      const value = process.env[key];
+      if (value !== undefined) env[key] = value;
+    }
+  }
+  return env;
+}
+
+/**
  * The artifact the release publishes, packed from this tree. `prepack` rebuilds
  * inside `npm pack`, so it is taken from the already-built tree to avoid a second
  * build; the tarball is still the one a release would ship.
@@ -206,7 +237,7 @@ function packTarball(tree: string, home: string): { path: string; sha256: string
   // write outside the run — and when the caller's HOME is the repository, that
   // is how a cache ended up in a commit. Both runs get their own.
   const packed = spawnSync(
-    "npm",
+    resolveExecutable("npm"),
     ["pack", "--pack-destination", tree, "--ignore-scripts", "--json"],
     {
       cwd: tree,
@@ -222,15 +253,6 @@ function packTarball(tree: string, home: string): { path: string; sha256: string
   } catch {
     return undefined;
   }
-}
-
-/** The Node executable the harness runs installed artifacts with. */
-function nodeBinary(): string {
-  const found = spawnSync("node", ["-e", "process.stdout.write(process.execPath)"], {
-    encoding: "utf8",
-  });
-  const binary = found.status === 0 ? found.stdout.trim() : "";
-  return binary === "" ? "node" : binary;
 }
 
 /** Install the packed tarball into a fresh prefix and read its reported digest. */
@@ -250,11 +272,15 @@ function installedTarballDigest(
   mkdirSync(prefix, { recursive: true });
   mkdirSync(installHome, { recursive: true });
   mkdirSync(away, { recursive: true });
-  const install = spawnSync("npm", ["install", "--prefix", prefix, "--no-save", tarballPath], {
-    cwd: workRoot,
-    encoding: "utf8",
-    env: { ...process.env, HOME: installHome, CI: "1" },
-  });
+  const install = spawnSync(
+    resolveExecutable("npm"),
+    ["install", "--prefix", prefix, "--no-save", tarballPath],
+    {
+      cwd: workRoot,
+      encoding: "utf8",
+      env: { ...process.env, HOME: installHome, CI: "1" },
+    },
+  );
   if (install.status !== 0) return undefined;
   const entry = path.join(
     prefix,
@@ -264,11 +290,11 @@ function installedTarballDigest(
     "node-entry.js",
   );
   if (!existsSync(entry)) return undefined;
-  const node = nodeBinary();
+  const node = resolveExecutable("node");
   const run = spawnSync(node, [entry, "--version"], {
     cwd: away,
     encoding: "utf8",
-    env: { PATH: path.dirname(node), HOME: home, TMPDIR: away },
+    env: isolatedEnv({ PATH: path.dirname(node), HOME: home, TMPDIR: away }),
   });
   if (run.status !== 0) return undefined;
   return /^implementationDigest: (sha256:[0-9a-f]{64})$/m.exec(run.stdout)?.[1];
