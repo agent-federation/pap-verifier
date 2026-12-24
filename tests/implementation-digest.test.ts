@@ -89,7 +89,9 @@ function declaredReleaseFiles(): string[] {
     if (lstatSync(path.join(root, entry)).isDirectory()) walk(entry);
     else found.push(entry);
   }
-  return found.filter((file) => file !== `dist/${GENERATED_FILE}`).sort();
+  return found
+    .filter((file) => file !== `dist/${GENERATED_FILE}`)
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
 test("the running code's digest is the digest of the released closure", () => {

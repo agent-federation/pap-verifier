@@ -122,7 +122,7 @@ export function releaseClosureFiles(rootDir: string): string[] {
     }
   }
   found.delete(GENERATED_RELEASE_FILE);
-  return [...found].sort();
+  return [...found].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 }
 
 /** Read and hash every file of the released closure under `rootDir`. */
