@@ -1,9 +1,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { compare, readPins, treeHash } from "../scripts/h2-reproducibility.js";
+import { identityFromTypesFile } from "../scripts/identity.js";
+import { implementationDigestOf, releaseClosureHashes } from "../src/release-closure.js";
 import type { H2Label, Pins, RunResult } from "../scripts/h2-reproducibility.js";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
@@ -11,7 +14,7 @@ import { cleanupTempDirs, tempDir } from "./temp.js";
 after(cleanupTempDirs);
 
 /**
- * H2 same-environment reproducibility (issue #2 item 4).
+ * H2 same-environment reproducibility (issue #2 item 5).
  *
  * H2 asks whether a *second fresh environment*, under the same pins, produces
  * the same bytes (contract-builder `core-000-self-build-poc.md`). It does not
@@ -42,12 +45,14 @@ const run = (
   dist: Record<string, string>,
   digest = "sha256:" + "1".repeat(64),
   tarballSha256: string | undefined = TARBALL,
+  tarballDigest = digest,
 ): RunResult => ({
   environment,
   buildExitCode: 0,
   dist,
   implementationDigest: digest,
   tarballSha256,
+  tarballImplementationDigest: tarballDigest,
 });
 
 function label(first: RunResult, second: RunResult, pins = PINNED): H2Label {
@@ -78,6 +83,41 @@ test("a module present in only one run is NOT_REPRODUCIBLE", () => {
     label(run("run-a", { "cli.js": "aa", "gone.js": "dd" }), run("run-b", { "cli.js": "aa" })),
     "NOT_REPRODUCIBLE",
   );
+});
+
+test("the installed tarball digest must agree with the build digest within a run", () => {
+  const files = { "cli.js": "aa" };
+  const verdict = compare(
+    run("run-a", files, "sha256:" + "1".repeat(64), TARBALL, "sha256:" + "2".repeat(64)),
+    run("run-b", files, "sha256:" + "1".repeat(64)),
+    PINNED,
+  );
+  assert.equal(verdict.label, "NOT_REPRODUCIBLE");
+  assert.match(verdict.differences.join(), /installed tarball implementationDigest/);
+});
+
+test("a differing installed tarball digest is NOT_REPRODUCIBLE even with identical builds", () => {
+  const files = { "cli.js": "aa" };
+  const digest = "sha256:" + "1".repeat(64);
+  const verdict = compare(
+    run("run-a", files, digest),
+    run("run-b", files, digest, TARBALL, "sha256:" + "2".repeat(64)),
+    PINNED,
+  );
+  assert.equal(verdict.label, "NOT_REPRODUCIBLE");
+  assert.match(verdict.differences.join(), /installed tarball implementationDigest/);
+  assert.match(verdict.differences.join(), /tarball implementationDigest/);
+});
+
+test("a tarball with no installed implementationDigest is NOT_REPRODUCIBLE", () => {
+  const files = { "cli.js": "aa" };
+  const missing: RunResult = {
+    ...run("run-b", files),
+    tarballImplementationDigest: undefined,
+  };
+  const verdict = compare(run("run-a", files), missing, PINNED);
+  assert.equal(verdict.label, "NOT_REPRODUCIBLE");
+  assert.match(verdict.differences.join(), /installed npm tarball did not report/);
 });
 
 test("different implementationDigest is NOT_REPRODUCIBLE even with identical modules", () => {
@@ -276,9 +316,84 @@ test("the end-to-end run reports REPRODUCIBLE_BYTE_IDENTICAL for this tree", {
   assert.match(record.pins.treeSha256, /^[0-9a-f]{64}$/);
   assert.match(record.runs[0]!.tarballSha256 ?? "", /^[0-9a-f]{64}$/);
   assert.equal(record.runs[0]!.tarballSha256, record.runs[1]!.tarballSha256);
+  assert.match(record.runs[0]!.tarballImplementationDigest ?? "", /^sha256:[0-9a-f]{64}$/);
+  assert.equal(
+    record.runs[0]!.tarballImplementationDigest,
+    record.runs[0]!.implementationDigest,
+    "the installed tarball must report the digest of the build it was packed from",
+  );
+  assert.equal(record.runs[1]!.tarballImplementationDigest, record.runs[1]!.implementationDigest);
   assert.equal(record.normalization, null, "no normalization may be declared after the fact");
   const [first, second] = record.runs;
   assert.ok(Object.keys(first!.dist).length > 20, "the comparison covers the whole artifact");
   assert.deepEqual(first!.dist, second!.dist);
   assert.equal(first!.implementationDigest, second!.implementationDigest);
+});
+
+test("the checked-in H2 evidence fixture is a complete equality record", () => {
+  const record = JSON.parse(readFileSync(path.join(root, "docs", "h2-evidence.json"), "utf8")) as {
+    hypothesis: string;
+    label: string;
+    pins: Pins;
+    runs: RunResult[];
+    differences: string[];
+    normalization: null;
+    generatedAt: string;
+  };
+  assert.equal(record.hypothesis, "H2 same-environment reproducibility");
+  assert.equal(record.label, "REPRODUCIBLE_BYTE_IDENTICAL");
+  assert.deepEqual(record.differences, []);
+  assert.equal(record.normalization, null);
+  assert.equal(record.pins.sourceRepositoryClean, true);
+  assert.deepEqual(record.pins.unpinned, []);
+  assert.match(record.pins.commit, /^[0-9a-f]{40}$/);
+  assert.match(record.pins.bun, /^\d+\.\d+\.\d+/);
+  assert.match(record.pins.node, /^v\d+\./);
+  assert.equal(record.pins.os, record.pins.os.toLowerCase());
+  assert.equal(record.runs.length, 2);
+  const [first, second] = record.runs;
+  assert.ok(first !== undefined && second !== undefined);
+  for (const run of [first, second]) {
+    assert.match(run.implementationDigest, /^sha256:[0-9a-f]{64}$/);
+    assert.match(run.tarballSha256 ?? "", /^[0-9a-f]{64}$/);
+    assert.match(run.tarballImplementationDigest ?? "", /^sha256:[0-9a-f]{64}$/);
+    assert.equal(
+      run.tarballImplementationDigest,
+      run.implementationDigest,
+      "the installed tarball must report the build's closure digest",
+    );
+  }
+  assert.equal(first!.implementationDigest, second!.implementationDigest);
+  assert.equal(first!.tarballSha256, second!.tarballSha256);
+  assert.equal(first!.tarballImplementationDigest, second!.tarballImplementationDigest);
+  assert.match(record.generatedAt, /^\d{4}-\d{2}-\d{2}T/);
+  // The fixture must describe the release closure currently in the tree, and
+  // the lockfile the recorded run installed from, so stale evidence is caught.
+  const lockfile = createHash("sha256")
+    .update(readFileSync(path.join(root, "bun.lock")))
+    .digest("hex");
+  assert.equal(record.pins.lockfileSha256, lockfile);
+  const current = implementationDigestOf(
+    identityFromTypesFile(path.join(root, "src", "types.ts")),
+    releaseClosureHashes(root),
+  );
+  assert.equal(first!.implementationDigest, current);
+});
+
+test("the H2 evidence doc records reproducible commands and schema impact", () => {
+  const record = JSON.parse(readFileSync(path.join(root, "docs", "h2-evidence.json"), "utf8")) as {
+    pins: Pins;
+    runs: RunResult[];
+  };
+  const doc = readFileSync(path.join(root, "docs", "h2-reproducibility.md"), "utf8");
+  assert.match(doc, /git checkout 42916041efc3292641597c2900822322c77ecff8/);
+  assert.match(doc, /bun install --frozen-lockfile/);
+  assert.match(doc, /bun run h2 --json/);
+  assert.match(doc, /bun run build/);
+  assert.ok(doc.includes("REPRODUCIBLE_BYTE_IDENTICAL"));
+  assert.ok(doc.includes(record.pins.commit));
+  assert.ok(doc.includes(record.runs[0]!.implementationDigest));
+  assert.ok(doc.includes(record.runs[0]!.tarballSha256!));
+  assert.match(doc, /tarballImplementationDigest/);
+  assert.match(doc, /compatib/i);
 });

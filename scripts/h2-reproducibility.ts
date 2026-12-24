@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * H2 reproducibility evidence for the released bytes (issue #2 scope item 4).
+ * H2 reproducibility evidence for the released bytes (issue #2 scope item 5).
  *
  * H2 is *same-environment* reproducibility: "a second fresh environment repeats
  * the declared build and produces equivalent outputs under the controlled inputs
@@ -80,6 +80,12 @@ export interface RunResult {
   implementationDigest: string;
   /** The tarball the release would ship, if `npm pack` was run. */
   tarballSha256?: string;
+  /**
+   * The implementation digest the **installed** npm tarball reports for the same
+   * closure. Additive optional field: existing record fields are unchanged and
+   * older readers that ignore unknown keys keep working.
+   */
+  tarballImplementationDigest?: string;
   /** Set when the environment could not be prepared — never a success path. */
   installFailure?: string;
 }
@@ -191,16 +197,47 @@ export function treeHash(dir: string): string {
 }
 
 /**
+ * Resolve an executable to an absolute path before spawning it. The harness runs
+ * under Bun, so `Bun.which` resolves the same PATH the caller has; a missing
+ * tool fails closed instead of falling back to a bare name (which could resolve
+ * relative to the wrong directory or a writable PATH entry).
+ */
+function resolveExecutable(command: "node" | "npm"): string {
+  const runtime = (globalThis as { Bun?: { which(name: string): string | null } }).Bun;
+  const resolved = runtime?.which(command);
+  if (resolved === null || resolved === undefined) {
+    throw new Error(`H2 harness cannot locate ${command} on PATH`);
+  }
+  return resolved;
+}
+
+/** A minimal child environment, preserving only what Windows process startup needs. */
+function isolatedEnv(values: {
+  PATH: string;
+  HOME: string;
+  TMPDIR: string;
+}): Record<string, string> {
+  const env: Record<string, string> = { ...values };
+  if (process.platform === "win32") {
+    for (const key of ["SystemRoot", "windir"] as const) {
+      const value = process.env[key];
+      if (value !== undefined) env[key] = value;
+    }
+  }
+  return env;
+}
+
+/**
  * The artifact the release publishes, packed from this tree. `prepack` rebuilds
  * inside `npm pack`, so it is taken from the already-built tree to avoid a second
  * build; the tarball is still the one a release would ship.
  */
-function packTarball(tree: string, home: string): string | undefined {
+function packTarball(tree: string, home: string): { path: string; sha256: string } | undefined {
   // `npm` writes a cache under `$HOME/.npm`. Inheriting the caller's HOME would
   // write outside the run — and when the caller's HOME is the repository, that
   // is how a cache ended up in a commit. Both runs get their own.
   const packed = spawnSync(
-    "npm",
+    resolveExecutable("npm"),
     ["pack", "--pack-destination", tree, "--ignore-scripts", "--json"],
     {
       cwd: tree,
@@ -212,10 +249,55 @@ function packTarball(tree: string, home: string): string | undefined {
   try {
     const [info] = JSON.parse(packed.stdout) as { filename: string }[];
     const file = path.join(tree, info!.filename);
-    return existsSync(file) ? sha256(readFileSync(file)) : undefined;
+    return existsSync(file) ? { path: file, sha256: sha256(readFileSync(file)) } : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Install the packed tarball into a fresh prefix and read its reported digest. */
+function installedTarballDigest(
+  tarballPath: string,
+  workRoot: string,
+  environment: string,
+  packageName: string,
+  home: string,
+): string | undefined {
+  const prefix = path.join(workRoot, `${environment}-install`);
+  const installHome = path.join(workRoot, `${environment}-install-home`);
+  const away = path.join(workRoot, `${environment}-away`);
+  rmSync(prefix, { recursive: true, force: true });
+  rmSync(installHome, { recursive: true, force: true });
+  rmSync(away, { recursive: true, force: true });
+  mkdirSync(prefix, { recursive: true });
+  mkdirSync(installHome, { recursive: true });
+  mkdirSync(away, { recursive: true });
+  const install = spawnSync(
+    resolveExecutable("npm"),
+    ["install", "--prefix", prefix, "--no-save", tarballPath],
+    {
+      cwd: workRoot,
+      encoding: "utf8",
+      env: { ...process.env, HOME: installHome, CI: "1" },
+    },
+  );
+  if (install.status !== 0) return undefined;
+  const entry = path.join(
+    prefix,
+    "node_modules",
+    ...packageName.split("/"),
+    "dist",
+    "node-entry.js",
+  );
+  if (!existsSync(entry)) return undefined;
+  const node = resolveExecutable("node");
+  const run = spawnSync(node, [entry, "--version"], {
+    cwd: away,
+    encoding: "utf8",
+    env: isolatedEnv({ PATH: path.dirname(node), HOME: home, TMPDIR: away }),
+  });
+  if (run.status !== 0) return undefined;
+  return /^implementationDigest: (sha256:[0-9a-f]{64})$/m.exec(run.stdout)?.[1];
 }
 
 /** The implementation digest the built artifact reports for itself. */
@@ -299,8 +381,24 @@ export function runOnce(environment: string, workRoot: string): RunResult {
     result.implementationDigest = digestOf(dist);
     // What the release actually publishes is the npm tarball, which carries more
     // than `dist/` — schemas, README, package.json and the exec bit on the entry
-    // point. Comparing only dist/ would leave the released bytes unattested.
-    result.tarballSha256 = packTarball(tree, home);
+    // point. Comparing only dist/ would leave the released bytes unattested, and
+    // the installed package is what a user actually runs (`pap --version`).
+    const packed = packTarball(tree, home);
+    if (packed !== undefined) {
+      result.tarballSha256 = packed.sha256;
+      const packageName = (
+        JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+          name: string;
+        }
+      ).name;
+      result.tarballImplementationDigest = installedTarballDigest(
+        packed.path,
+        workRoot,
+        environment,
+        packageName,
+        home,
+      );
+    }
   }
   return result;
 }
@@ -373,6 +471,33 @@ export function compare(
       `tarball: ${first.tarballSha256.slice(0, 16)} != ${second.tarballSha256.slice(0, 16)}`,
     );
   }
+  // The installed tarball is the artifact a user runs: its own `--version`
+  // digest must agree with the build it came from, and between the two runs.
+  for (const run of [first, second]) {
+    if (
+      run.tarballImplementationDigest !== undefined &&
+      run.tarballImplementationDigest !== run.implementationDigest
+    ) {
+      differences.push(
+        `${run.environment}: installed tarball implementationDigest ` +
+          `${run.tarballImplementationDigest} != build implementationDigest ` +
+          `${run.implementationDigest}`,
+      );
+    }
+  }
+  if (
+    first.tarballImplementationDigest === undefined ||
+    second.tarballImplementationDigest === undefined
+  ) {
+    differences.push(
+      "the installed npm tarball did not report an implementationDigest in both runs",
+    );
+  } else if (first.tarballImplementationDigest !== second.tarballImplementationDigest) {
+    differences.push(
+      `tarball implementationDigest: ${first.tarballImplementationDigest} != ` +
+        `${second.tarballImplementationDigest}`,
+    );
+  }
   return {
     label: differences.length === 0 ? "REPRODUCIBLE_BYTE_IDENTICAL" : "NOT_REPRODUCIBLE",
     differences,
@@ -416,6 +541,7 @@ function main(): void {
         `  commit   ${pins.commit.slice(0, 12) || "<none>"}`,
         `  modules  ${Object.keys(first.dist).length} in each run`,
         `  digest   ${first.implementationDigest}`,
+        `  tarball  ${first.tarballSha256 ?? "<none>"} (installed digest ${first.tarballImplementationDigest ?? "<none>"})`,
         ...differences.map((line) => `  DIFF    ${line}`),
         "",
       ].join("\n"),

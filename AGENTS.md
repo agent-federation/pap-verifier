@@ -308,10 +308,17 @@ INCONCLUSIVE                  a pin is missing (commit, bun, node, bun.lock)
 ```
 
 It copies the tree twice into fresh temporary directories, runs the full
-two-pass build in each, hashes every emitted module and compares. **No
-normalization is declared**: the build emits deterministic bytes, and declaring
-one after seeing a difference is the failure H2 exists to catch. `bun run h2
---json` prints the evidence record (pins, per-module hashes, differences).
+two-pass build in each, hashes every emitted module and compares; it also packs
+the npm tarball, installs it into a fresh prefix, runs the installed CLI's
+`--version` and compares that digest with the build digest and between runs.
+**No normalization is declared**: the build emits deterministic bytes, and
+declaring one after seeing a difference is the failure H2 exists to catch.
+`bun run h2 --json` prints the evidence record (pins, per-module hashes,
+tarball digest, installed-tarball digest, differences). The recorded evidence
+and reproduction commands are in [`docs/h2-reproducibility.md`](docs/h2-reproducibility.md)
+and [`docs/h2-evidence.json`](docs/h2-evidence.json); the JSON record adds only
+the additive optional `runs[].tarballImplementationDigest` field, leaving all
+existing fields unchanged.
 
 H2 does **not** show cross-platform or cross-version determinism, and the output
 says so. CI runs it on every pull request, so a build that starts depending on its
