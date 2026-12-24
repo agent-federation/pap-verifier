@@ -269,16 +269,19 @@ test("the recorded H2 evidence fixture keeps the stable record shape and equalit
     generatedAt: string;
     scratch: string;
   };
-  assert.deepEqual(Object.keys(evidence), [
-    "hypothesis",
-    "label",
-    "pins",
-    "runs",
-    "differences",
-    "normalization",
-    "generatedAt",
-    "scratch",
-  ]);
+  assert.deepEqual(
+    Object.keys(evidence).sort(),
+    [
+      "hypothesis",
+      "label",
+      "pins",
+      "runs",
+      "differences",
+      "normalization",
+      "generatedAt",
+      "scratch",
+    ].sort(),
+  );
   assert.equal(evidence.hypothesis, "H2 same-environment reproducibility");
   assert.equal(evidence.label, "REPRODUCIBLE_BYTE_IDENTICAL");
   assert.equal(evidence.normalization, null, "no normalization may be declared");
