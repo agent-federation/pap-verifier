@@ -1,22 +1,34 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import {
   GENERATED_FILE,
   GENERATED_MODULE,
   IMPLEMENTATION_DIGEST_DOMAIN,
   IMPLEMENTATION_DIGEST_SCHEME,
-  closureFiles,
+  RELEASE_CLOSURE_ROOTS,
   closureHashes,
   domainDigest,
   implementationDigestOf,
+  releaseClosureFiles,
+  releaseClosureHashes,
   renderGeneratedModule,
 } from "../src/build-digest.js";
 import { identityFromTypesFile } from "../scripts/identity.js";
 import { domainHash } from "../src/digest.js";
 import { jcs } from "../src/json.js";
+import { ZERO_DIGEST } from "../src/types.js";
 import { CHECKER, checkerIdentity } from "../src/version.js";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
@@ -26,76 +38,141 @@ after(cleanupTempDirs);
 /**
  * `implementationDigest` is a claim the artifact makes about itself (RFC §5.8;
  * ODR-PAP-010 §3 item 3). These tests make it a property: the running value is
- * the digest of the artifact's own bytes; a changed byte changes it (otherwise
- * it is a constant with extra steps); the derivation is RFC §5's construction
- * and feeds `checkerIdentity`. Mutations run on copies, never on `dist/`.
+ * the digest of the package's released closure (`package.json`, README, LICENSE,
+ * `schemas/**`, `dist/**` except the generated digest module); a changed byte
+ * changes it; the packaged CLI reports the digest of the closure it runs from; the
+ * development entry fails closed without that closure; the derivation is RFC §5's
+ * construction and feeds `checkerIdentity`. Mutations run on copies, never on
+ * the checkout's closure.
  */
-
-// The value the artifact carries. `src/version.build.ts` is deliberately left at
-// its zero seed by the build, so reading the source would always say "seed";
-// the digest a user sees is the emitted one.
-const emittedDigest: string = (() => {
-  const text = readFileSync(path.join(root, "dist", GENERATED_FILE), "utf8");
-  // The module is `"sha256:…" + "…"`, so the value is the two halves joined and
-  // the first half already carries the single `sha256:` prefix.
-  // Matches both halves, including the `sha256:` prefix on the first.
-  return [...text.matchAll(/"([0-9a-z]+:[0-9a-f]*|[0-9a-f]+)"/g)].map((part) => part[1]!).join("");
-})();
 
 const dist = path.join(root, "dist");
 
-/** The digest of an artifact directory, derived the way the build derives it. */
-function digestOfArtifact(dir: string): string {
+// The value the artifact carries. `src/version.build.ts` is deliberately left at
+// its zero seed by the build, so reading the source would say "seed"; the emitted
+// module carries the digest a user sees.
+const emittedDigest: string = (() => {
+  const text = readFileSync(path.join(dist, GENERATED_FILE), "utf8");
+  // The module is `"sha256:…" + "…"`, so the value is the two halves joined and
+  // the first half already carries the single `sha256:` prefix.
+  return [...text.matchAll(/"([0-9a-z]+:[0-9a-f]*|[0-9a-f]+)"/g)].map((part) => part[1]!).join("");
+})();
+
+/** Copy the package's released closure into a fresh root, for mutations. */
+function copyReleaseClosure(destination: string): string {
+  mkdirSync(destination, { recursive: true });
+  for (const entry of RELEASE_CLOSURE_ROOTS) {
+    cpSync(path.join(root, entry), path.join(destination, entry), { recursive: true });
+  }
+  return destination;
+}
+
+/** The digest of a package root, derived the way the build and runtime derive it. */
+function digestOfRelease(closureRoot: string): string {
   return implementationDigestOf(
     identityFromTypesFile(path.join(root, "src", "types.ts")),
-    closureHashes(dir, [GENERATED_FILE]),
+    releaseClosureHashes(closureRoot),
   );
 }
 
-test("the running code's digest is the digest of its own artifact", () => {
-  // Works from the build `pretest` just produced, so the value under test
-  // describes the `dist/` beside it.
+/** Every file under the declared release roots, minus the digest's carrier. */
+function declaredReleaseFiles(): string[] {
+  const found: string[] = [];
+  const walk = (relative: string): void => {
+    for (const entry of readdirSync(path.join(root, relative), { withFileTypes: true })) {
+      const next = `${relative}/${entry.name}`;
+      if (entry.isDirectory()) walk(next);
+      else if (entry.isFile()) found.push(next);
+    }
+  };
+  for (const entry of RELEASE_CLOSURE_ROOTS) {
+    if (lstatSync(path.join(root, entry)).isDirectory()) walk(entry);
+    else found.push(entry);
+  }
+  return found
+    .filter((file) => file !== `dist/${GENERATED_FILE}`)
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+}
+
+test("the running code's digest is the digest of the released closure", () => {
+  // The development entry derives the same value at runtime that the build
+  // baked into the artifact, because both hash the same released bytes.
   assert.equal(
     emittedDigest,
-    digestOfArtifact(dist),
-    "the digest the artifact carries must be the digest of its own bytes",
+    digestOfRelease(root),
+    "the digest the artifact carries must be the digest of its released closure",
   );
-  // In the source tree `CHECKER` reads the seed (the build restores it); the
-  // value a released artifact reports is the emitted one, covered above.
-  assert.equal(CHECKER.implementationDigest, `sha256:${"0".repeat(64)}`);
+  assert.equal(
+    CHECKER.implementationDigest,
+    emittedDigest,
+    "the running code's digest must be the closure-derived value, not a seed",
+  );
+  assert.notEqual(CHECKER.implementationDigest, ZERO_DIGEST);
 });
 
-test("an empty closure is refused rather than hashed into a constant", () => {
-  // The guard is in the `bake` step, which resolves `dist/` from the repository
-  // root. Building there would clobber the artifact this file is about, so the
-  // step is run against a copy of the repository layout: the same script, a
-  // `dist/` holding only the module that declares the digest.
+test("bake refuses a tree with no released closure instead of hashing a constant", () => {
+  // The guard is in the `bake` step, which resolves the package root from the
+  // repository layout. Building in the real checkout would clobber the artifact
+  // this file is about, so the script runs in a copy with `src/`, `scripts/` and
+  // an empty `package.json` root but no built release closure.
   const fake = path.join(tempDir("digest-hollow-"), "repo");
-  // The whole `scripts/` tree: the step imports its siblings, so copying only
-  // the entry file would test a broken layout instead of the guard.
   cpSync(path.join(root, "scripts"), path.join(fake, "scripts"), { recursive: true });
   cpSync(path.join(root, "src"), path.join(fake, "src"), { recursive: true });
+  cpSync(path.join(root, "package.json"), path.join(fake, "package.json"));
+  symlinkSync(path.join(root, "node_modules"), path.join(fake, "node_modules"), "junction");
   const script = path.join(fake, "scripts", "build-digest.ts");
-  mkdirSync(path.join(fake, "dist"));
-  writeFileSync(
-    path.join(fake, "dist", GENERATED_FILE),
-    renderGeneratedModule(`sha256:${"0".repeat(64)}`),
-  );
   const result = spawnSync("bun", [script, "bake"], { cwd: fake, encoding: "utf8" });
-  assert.equal(result.status, 1, "bake must refuse an empty closure");
-  assert.match(result.stderr, /no module to hash/);
+  assert.equal(result.status, 1, "bake must fail closed when the closure is absent");
+  assert.match(result.stderr, /dist\/ is missing|missing dist|cannot hash the released closure/);
 });
 
-test("the dev entry point reports the seed, because the source tree is not an artifact", () => {
-  // A deliberate consequence of keeping the tracked module at a seed: `src/`
-  // has no artifact to describe. Stated as a test so nobody treats a dev-output
-  // digest as a value to pin, and so a change here is a decision, not a drift.
-  assert.equal(CHECKER.implementationDigest, `sha256:${"0".repeat(64)}`);
+test("the development entry fails closed when no released closure exists", () => {
+  // `bun run pap` / `bun src/cli.ts` runs TypeScript from `src/`; with no built
+  // `dist/` there is no released closure to hash. It must not silently report the
+  // zero seed. Running the copied `src/` from a fake package root exercises that
+  // path without touching the real checkout.
+  const fake = tempDir("digest-dev-noclosure-");
+  cpSync(path.join(root, "src"), path.join(fake, "src"), { recursive: true });
+  const result = spawnSync("bun", [path.join(fake, "src", "cli.ts"), "--version"], {
+    cwd: fake,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 70, result.stderr);
+  assert.equal(result.stdout, "", "no digest claim may be printed");
+  assert.match(result.stderr, /release closure|missing dist/);
+  assert.doesNotMatch(result.stdout, /0000000000000000/);
+});
+
+test("the packaged CLI reports the digest of the released closure it runs from", () => {
+  // A packaged copy reports the same value as the in-repo derivation for the same
+  // closure, and changing one shipped byte changes what the packaged CLI prints
+  // instead of silently keeping the old identity.
+  const packageRoot = copyReleaseClosure(tempDir("digest-packaged-cli-"));
+  const entry = path.join(packageRoot, "dist", "node-entry.js");
+  const run = () =>
+    spawnSync("node", [entry, "--version"], {
+      cwd: packageRoot,
+      encoding: "utf8",
+    });
+  const digestLine = (stdout: string): string =>
+    /^implementationDigest: (sha256:[0-9a-f]{64})$/m.exec(stdout)?.[1] ?? "<missing>";
+
+  const before = run();
+  assert.equal(before.status, 0, before.stderr);
+  assert.equal(digestLine(before.stdout), CHECKER.implementationDigest);
+  assert.equal(digestLine(before.stdout), emittedDigest);
+
+  const schema = path.join(packageRoot, "schemas", "verification-report.schema.json");
+  writeFileSync(schema, `${readFileSync(schema, "utf8")} `);
+  const after = run();
+  assert.equal(after.status, 0, after.stderr);
+  assert.equal(after.stderr, "");
   assert.notEqual(
-    emittedDigest,
-    CHECKER.implementationDigest,
-    "only the artifact carries a real digest",
+    digestLine(after.stdout),
+    digestLine(before.stdout),
+    "one changed artifact byte must change the packaged CLI's digest",
   );
+  assert.equal(digestLine(after.stdout), digestOfRelease(packageRoot));
 });
 
 test("the build leaves the tracked module at its seed, so the next build re-proves convergence", () => {
@@ -107,38 +184,46 @@ test("the build leaves the tracked module at its seed, so the next build re-prov
     /sha256:0{5}" \+ "0{52}/,
     "the committed source must be the zero seed, not a baked value",
   );
-  assert.notEqual(
-    emittedDigest,
-    "sha256:" + "0".repeat(64),
-    "the artifact must not carry the seed",
+  assert.equal(seed, renderGeneratedModule(ZERO_DIGEST));
+  assert.notEqual(emittedDigest, ZERO_DIGEST, "the artifact must not carry the seed");
+  assert.equal(
+    readFileSync(path.join(dist, GENERATED_FILE), "utf8"),
+    renderGeneratedModule(emittedDigest),
+    "the emitted module must be the generated text for the baked digest",
   );
 });
 
-test("the closure covers every emitted module but the one that declares the digest", () => {
-  const declared: string[] = [];
-  const collect = (relative: string): void => {
-    for (const entry of readdirSync(path.join(dist, relative), { withFileTypes: true })) {
-      const next = relative === "" ? entry.name : `${relative}/${entry.name}`;
-      if (entry.isDirectory()) collect(next);
-      else if (entry.isFile() && entry.name.endsWith(".js"))
-        declared.push(next.replace(/\.js$/, ""));
-    }
-  };
-  collect("");
-  declared.sort();
-  const hashed = closureFiles(dist, ["version.build.js"])
-    .map((file) => file.replace(/\.js$/, ""))
-    .sort();
+test("the closure is exactly the declared release files, minus the digest's carrier", () => {
+  const files = releaseClosureFiles(root);
   assert.deepEqual(
-    hashed,
-    declared.filter((file) => file !== "version.build"),
-    "every emitted module but the one declaring the digest is in the closure",
+    files,
+    declaredReleaseFiles(),
+    "every declared release root is hashed, and only those, sans dist/version.build.js",
   );
-  assert.equal(hashed.includes("version"), true, "the module that imports the digest is covered");
-  assert.equal(
-    hashed.length > 20,
-    true,
-    `the closure is the whole verifier, not a stub (${hashed.length})`,
+  assert.equal(files.includes(`dist/${GENERATED_FILE}`), false, "the carrier is excluded");
+  assert.equal(files.includes("dist/version.js"), true, "the module importing the digest is in");
+  assert.ok(
+    files.filter((file) => file.startsWith("dist/")).length > 20,
+    "the closure covers the whole compiled verifier",
+  );
+  assert.ok(
+    files.some((file) => file.startsWith("schemas/")),
+    "the declared schemas are in the released closure",
+  );
+  for (const shipped of ["package.json", "README.md", "LICENSE"]) {
+    assert.ok(files.includes(shipped), `${shipped} is part of the released closure`);
+  }
+  for (const excluded of [
+    "src/cli.ts",
+    "tests/implementation-digest.test.ts",
+    "scripts/build.ts",
+  ]) {
+    assert.equal(files.includes(excluded), false, `${excluded} is not shipped`);
+  }
+  assert.deepEqual(
+    closureHashes(root).map((file) => file.path),
+    files,
+    "closureHashes hashes exactly the closure files in order",
   );
 });
 
@@ -197,46 +282,78 @@ test("a non-literal identity constant fails loudly rather than being guessed", (
   assert.throws(() => identityFromTypesFile(file), /no exported VERIFIER_ID or VERIFIER_VERSION/);
 });
 
+test("the canonical projection does not depend on caller key insertion order", () => {
+  const identity = identityFromTypesFile(path.join(root, "src", "types.ts"));
+  const files = releaseClosureHashes(root);
+  const reversedKeys = files.map((file) => ({ sha256: file.sha256, path: file.path }));
+  assert.equal(
+    implementationDigestOf(identity, reversedKeys),
+    implementationDigestOf(identity, files),
+    "the JCS projection must emit path then sha256 regardless of object key order",
+  );
+});
+
 test("a changed byte in a shipped module changes the digest", () => {
-  // Copy the artifact, mutate one module the way a different implementation of
-  // the same function would differ, and re-derive. A digest that survives this
-  // is not derived from the code.
-  const copy = path.join(tempDir("digest-mutation-"), "dist");
-  cpSync(dist, copy, { recursive: true });
-  const before = digestOfArtifact(copy);
-  const target = path.join(copy, "digest.js");
+  // Copy the released closure, mutate one module the way a different
+  // implementation of the same function would differ, and re-derive. A digest
+  // that survives this is not derived from the code.
+  const copy = copyReleaseClosure(tempDir("digest-mutation-"));
+  const before = digestOfRelease(copy);
+  const target = path.join(copy, "dist", "digest.js");
   const source = readFileSync(target, "utf8");
   const mutated = source.replace("sha256:", "sha256:X");
   assert.notEqual(mutated, source, "the mutation must actually change the file");
   writeFileSync(target, mutated, "utf8");
   assert.notEqual(
-    digestOfArtifact(copy),
+    digestOfRelease(copy),
     before,
     "the digest must change when a shipped module changes",
   );
 });
 
 test("a single changed byte in a file is visible in the digest", () => {
-  const copy = path.join(tempDir("digest-bit-"), "dist");
-  cpSync(dist, copy, { recursive: true });
-  const before = digestOfArtifact(copy);
-  const target = path.join(copy, "cli.js");
+  const copy = copyReleaseClosure(tempDir("digest-bit-"));
+  const before = digestOfRelease(copy);
+  const target = path.join(copy, "dist", "cli.js");
   const bytes = readFileSync(target);
   bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0x20; // flip one bit near the end
   writeFileSync(target, bytes);
-  assert.notEqual(digestOfArtifact(copy), before, "one flipped byte must change the digest");
+  assert.notEqual(digestOfRelease(copy), before, "one flipped byte must change the digest");
+});
+
+test("a changed schema or asset byte changes the released-closure digest", () => {
+  // The released closure is not just the compiled modules: a byte in a shipped
+  // schema or asset is part of what a user installs and must move the digest.
+  for (const relative of [
+    ["schemas", "verification-report.schema.json"],
+    ["README.md"],
+    ["LICENSE"],
+    ["package.json"],
+  ]) {
+    const copy = copyReleaseClosure(tempDir("digest-release-byte-"));
+    const before = digestOfRelease(copy);
+    const target = path.join(copy, ...relative);
+    const bytes = readFileSync(target);
+    bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 0x20;
+    writeFileSync(target, bytes);
+    assert.notEqual(
+      digestOfRelease(copy),
+      before,
+      `one changed byte in ${relative.join("/")} must change the digest`,
+    );
+  }
 });
 
 test("the derivation is the RFC §5 construction the identities use", () => {
-  // `src/build-digest.ts` carries its own `H(domain, JCS(...))` so the build and
-  // this test do not depend on the module they hash. Pin that copy against the
-  // implementation the reports use, on the same canonical text.
+  // `src/release-closure.ts` carries its own `H(domain, JCS(...))` so the build
+  // and this test do not depend on the modules they hash. Pin that copy against
+  // the implementation the reports use, on the same canonical text.
   const canonical = jcs({ a: 1, b: ["x", "y"] });
   assert.equal(
     domainDigest(IMPLEMENTATION_DIGEST_DOMAIN, canonical),
     domainHash(IMPLEMENTATION_DIGEST_DOMAIN, new TextEncoder().encode(canonical)),
   );
-  assert.equal(IMPLEMENTATION_DIGEST_SCHEME, "pap.verifier.dist-closure.v1");
+  assert.equal(IMPLEMENTATION_DIGEST_SCHEME, "pap.verifier.release-closure.v1");
 });
 
 test("the digest is an input of the checker identity, not a parallel value", () => {
@@ -250,30 +367,25 @@ test("the digest is an input of the checker identity, not a parallel value", () 
         jcs({ id: CHECKER.id, version: CHECKER.version, implementationDigest: digest }),
       ),
     );
-  // In the source tree `CHECKER` carries the seed, and the identity is built
-  // from whatever `CHECKER` says — so check the function against the emitted
-  // value, and check that two values really do diverge.
   assert.equal(identity(emittedDigest), identity(emittedDigest));
   assert.notEqual(
     identity(emittedDigest),
-    identity(`sha256:${"0".repeat(64)}`),
+    identity(ZERO_DIGEST),
     "a different implementation digest must produce a different checker identity",
   );
   assert.equal(identity(CHECKER.implementationDigest), checkerIdentity());
 });
 
-test("a tampered artifact no longer hashes to its own digest, and restoring it restores the digest", () => {
-  const work = tempDir("digest-tamper-");
-  const copy = path.join(work, "dist");
-  cpSync(dist, copy, { recursive: true });
-  const before = digestOfArtifact(copy);
-  writeFileSync(path.join(copy, "json.js"), "// tampered\n", { encoding: "utf8" });
-  assert.notEqual(digestOfArtifact(copy), before);
-  // Restoring the artifact restores the digest: the derivation depends on bytes,
-  // not on when or where it ran.
-  rmSync(path.join(copy, "json.js"));
-  cpSync(path.join(dist, "json.js"), path.join(copy, "json.js"));
-  assert.equal(digestOfArtifact(copy), before);
+test("a tampered closure no longer hashes to its digest, and restoring it restores the digest", () => {
+  const copy = copyReleaseClosure(tempDir("digest-tamper-"));
+  const before = digestOfRelease(copy);
+  writeFileSync(path.join(copy, "dist", "json.js"), "// tampered\n", { encoding: "utf8" });
+  assert.notEqual(digestOfRelease(copy), before);
+  // Restoring the file restores the digest: the derivation depends on bytes, not
+  // on when or where it ran.
+  rmSync(path.join(copy, "dist", "json.js"));
+  cpSync(path.join(dist, "json.js"), path.join(copy, "dist", "json.js"));
+  assert.equal(digestOfRelease(copy), before);
 });
 
 test("the generated module is build output, not a hand-maintained constant", () => {
@@ -283,8 +395,8 @@ test("the generated module is build output, not a hand-maintained constant", () 
     /GENERATED[\s\S]*do not edit/,
     "the module must say it is generated; a clean-looking constant is how it becomes hand-maintained again",
   );
-  // `renderGeneratedModule` must produce exactly what the build wrote: that
-  // equality is what `digest:verify` compares, and it only holds while the
-  // renderer's text stays in the form `tsc` emits (see its comment).
-  assert.equal(generated, renderGeneratedModule(CHECKER.implementationDigest));
+  // The source is the seed, and `renderGeneratedModule` must produce exactly what
+  // the build wrote into `dist/`: that equality is what `digest:verify` compares,
+  // and it only holds while the renderer's text stays in the form `tsc` emits.
+  assert.equal(generated, renderGeneratedModule(ZERO_DIGEST));
 });

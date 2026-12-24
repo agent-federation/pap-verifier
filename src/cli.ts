@@ -278,5 +278,13 @@ function commandSynopsis(name: "verify" | "inspect" | "explain"): string {
 }
 
 if (import.meta.main) {
-  process.exitCode = await runCli(process.argv.slice(2));
+  // `bun src/cli.ts` is the direct development invocation; keep its unexpected
+  // failures on the same §9.7 internal-error contract as the two entry points.
+  try {
+    process.exitCode = await runCli(process.argv.slice(2));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`pap: pap.internal.error: ${message}\n`);
+    process.exitCode = 70;
+  }
 }

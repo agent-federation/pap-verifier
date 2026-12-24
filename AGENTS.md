@@ -42,7 +42,7 @@ bun run pap -- verify <PACKAGE> # the verifier CLI, from the checkout
 bun bin/pap verify <PACKAGE>    # the development entry point (Bun)
 bun run build                   # compile src/ to dist/, derive implementationDigest, verify the artifact
 node dist/node-entry.js --version   # the release entry point (Node)
-bun run digest                  # step 1 alone: hash dist/ into src/version.build.ts (leaves it baked)
+bun run digest                  # step 1 alone: hash the released closure into src/version.build.ts (leaves it baked)
 bun run digest:verify           # step 2 alone: re-derive and fail unless the artifact matches
 bun run h2                      # H2: build twice in fresh trees, compare bytes (also in CI)
 ```
@@ -62,7 +62,9 @@ the other: `tests/package-smoke.test.ts` compares the packaged CLI's exit codes
 against the corpus, but it cannot notice that the two entry modules disagree
 about something the corpus does not reach.
 
-Run one suite while iterating: `bun test tests/conformance.test.ts`.
+Run one suite while iterating: `bun test tests/conformance.test.ts`. The development
+entry derives `implementationDigest` from the built release closure, so run
+`bun run build` first; without that closure it fails closed.
 
 ## Layout
 
@@ -75,18 +77,22 @@ Run one suite while iterating: `bun test tests/conformance.test.ts`.
 - `bin/pap` — the development entry point (Bun shebang, imports `../src/cli.ts`).
 - `src/node-entry.ts` — the release entry point; compiles to `dist/node-entry.js`
   with a `#!/usr/bin/env node` shebang. `dist/` is the release artifact.
-- `src/build-digest.ts` — the build-time derivation of `implementationDigest`
-  (see below); `scripts/build.ts` is the two-pass build and
-  `scripts/build-digest.ts` its `bake`/`verify` steps. None of these are part of
-  the release closure.
+- `src/release-closure.ts` — the released-closure definition and derivation of
+  `implementationDigest` (see below), shared by the build and the runtime entry
+  point; it is compiled into `dist/` and is part of the closure it hashes.
+- `src/build-digest.ts` — the build-only generator for `src/version.build.ts`
+  (renderer and writer); `scripts/build.ts` is the two-pass build and
+  `scripts/build-digest.ts` its `bake`/`verify` steps. Neither build module ships.
 - `src/version.build.ts` — **generated** by `bun run build`, committed as a seed.
-  `src/version.ts` takes `IMPLEMENTATION_DIGEST` from it.
+  `src/version.ts` reads the baked value from it and verifies it against the
+  released closure at runtime.
 - `tests/package-smoke.test.ts` — runs the built `dist/` under **Node** from
   outside the checkout: shebang, self-contained imports, `--version`, a package
   copied out of the tree, and the corpus exit codes.
 - `tests/implementation-digest.test.ts` — the digest is the digest of the
-  artifact (on a copy, never mutating `dist/`), a changed byte changes it, the
-  derivation matches RFC §5, and it feeds `checkerIdentity`.
+  released closure (on a copy, never mutating the tree), a changed byte in a
+  module, schema or asset changes it, the development entry fails closed without
+  a closure, the derivation matches RFC §5, and it feeds `checkerIdentity`.
 - `tests/package-install.test.ts` — `npm pack`, install into a fresh prefix, run
   the installed `pap` from outside the checkout under Node: the `files`
   allowlist, the `bin` target and the `exports` surface, end to end, plus
@@ -107,45 +113,56 @@ Run one suite while iterating: `bun test tests/conformance.test.ts`.
 
 `implementationDigest` identifies the build that ran (RFC §5.8) and is carried
 into every check record, every report and every trust-policy pin. It is therefore
-computed, not typed:
+computed from the **released closure** — the exact set of files the npm package
+ships — not typed:
 
 ```
+released closure = package.json, README.md, LICENSE,
+                   every regular file under schemas/,
+                   every regular file under dist/ except dist/version.build.js
+
 implementationDigest = H("pap.implementation.v1", JCS({
-  scheme: "pap.verifier.dist-closure.v1",
-  files: [{path, sha256}] of every emitted dist/ module except version.build.js,
+  scheme: "pap.verifier.release-closure.v1",
+  files: [{path, sha256}] of the released closure, sorted by path,
   id, version,
 }))
 ```
 
-`bun run build` runs the derivation twice: it hashes `dist/`, writes the value
-into `src/version.build.ts`, recompiles, and stops unless hashing the new emit
-reproduces the value baked into it. Consequences an editor must respect:
+`dist/version.build.js` carries the digest itself, so hashing it would have no
+fixed point; the build verifies the artifact carries the digest of every other
+shipped byte. `bun run build` runs the derivation twice: it hashes the released
+closure, writes the value into `src/version.build.ts`, recompiles, and stops
+unless hashing the closure reproduces the value baked into the artifact.
+Consequences an editor must respect:
 
 - **Never edit `src/version.build.ts`.** It is build output that happens to be
   tracked so `tsc` can type-check `src/version.ts`. An edit does not survive: the
   next `bun run build` overwrites it and restores the zero seed. That self-healing
-  is deliberate, but it also means a wrong edit is *not* reported — no CI step and
-  no test compares the committed seed against a constant, so a mistakenly
-  committed baked value passes CI and only review catches it. Keep the committed
-  file at the seed.
-- **The dev entry point reports the seed, not the artifact's digest.**
-  `bun run pap` and `bun src/cli.ts` run `src/`, so `--version` and every report
-  they emit carry `implementationDigest: sha256:000…0`. That is correct for what
-  it is — the in-repo source tree is not a release artifact — but never pin a
-  policy or record a digest from dev output. The real value is the one
-  `node dist/node-entry.js --version` prints after `bun run build`.
-- **Never edit `dist/`.** A byte changed after the build makes the artifact
-  disagree with itself; `tests/implementation-digest.test.ts` exercises exactly
-  that. `dist/` is rebuilt, never patched.
-- **`src/build-digest.ts` is build-only.** It uses `node:fs`/`node:crypto`, which
-  is allowed only while the release entry point cannot reach it;
+  is deliberate, but it also means a wrong edit is *not* reported — CI checks the
+  committed seed before the build, and keep the committed file at the seed.
+- **The dev entry point derives the same value and fails closed without a
+  closure.** `bun run pap` and `bun src/cli.ts` run `src/` against the built
+  closure in the checkout: `--version` and every report carry the digest derived
+  from `dist/`, `schemas/`, README, LICENSE and `package.json`, matching the
+  packaged CLI for the same bytes. If there is no built release closure, the dev
+  entry fails closed (exit 70, `pap.internal.error`) instead of reporting a
+  placeholder; it never prints `sha256:000…0`. Never pin a policy or record a
+  digest from an unbuilt source tree.
+- **Never edit `dist/` or any shipped asset after the build.** Both entries
+  re-derive the closure at runtime, so a changed byte changes the identity the
+  CLI reports instead of leaving the baked value in place silently.
+  `tests/implementation-digest.test.ts` exercises exactly that. `dist/` is
+  rebuilt, never patched.
+- **`src/build-digest.ts` is build-only.** It writes `src/version.build.ts`;
   `tests/boundary.test.ts` walks the import graph from `src/node-entry.ts` and
-  fails if it can.
+  fails if the release entry point can reach it. The shared
+  `src/release-closure.ts` is read-only at runtime and is intentionally in the
+  closure.
 - **The digest values change legitimately.** Nothing in the corpus pins them —
   RFC §13.6 excludes `checkerIdentity`, `verificationRecordIdentity` and the
   per-check `checker` from comparison. A diff that changes them all is expected
-  when checker code changes; the line that must not move is the *set* of
-  compared fields (see the PR checklist).
+  when checker code, a shipped schema or another release asset changes; the line
+  that must not move is the *set* of compared fields (see the PR checklist).
 
 ## The conformance corpus is the oracle
 
