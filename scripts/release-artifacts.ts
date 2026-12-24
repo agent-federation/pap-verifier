@@ -238,7 +238,10 @@ tree yields the same bytes.
 ## What this artifact is
 
 The verifier as compiled JavaScript, plus the normative schemas as release
-inputs (ODR-PAP-007 §6.4). It imports only \`node:\` built-ins and its own
+inputs (ODR-PAP-007 §6.4). Its \`implementationDigest\` is derived from the
+released closure (\`package.json\`, README, LICENSE, \`schemas/**\` and
+\`dist/**\` except the generated digest module), so changing any shipped byte
+changes the identity. It imports only \`node:\` built-ins and its own
 modules: no producer, no network, no code from the package under verification
 it executes. It needs Node ${manifest.engines?.node ?? ">=20"} and nothing else — neither Bun nor any
 runtime dependency.

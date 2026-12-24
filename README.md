@@ -61,16 +61,22 @@ bun run build
 node dist/node-entry.js --version
 ```
 
-**`implementationDigest` is a build output, not a constant.** `bun run build`
-compiles `src/` to `dist/`, hashes every emitted module (RFC §5's
-`H("pap.implementation.v1", JCS({scheme, files, id, version}))`) and writes the
-result into `src/version.build.ts`, which `src/version.ts` takes its constant
-from. The build runs the derivation twice and stops unless hashing the emitted
-`dist/` reproduces the value that was compiled into it, so the artifact always
-carries the digest of its own bytes: change any shipped module and the value
-changes; rebuild unchanged and `dist/` is byte-identical. `bun run digest` and
-`bun run digest:verify` are the two steps, runnable on their own; a hand edit to
-`src/version.build.ts` is caught by `digest:verify`. The digest is excluded from
+**`implementationDigest` is derived from the released closure, not a constant.**
+The closure is the exact set of files the npm package ships: `package.json`,
+`README.md`, `LICENSE`, every file under `schemas/`, and every file under `dist/`
+except the generated `dist/version.build.js` that carries the digest itself.
+`bun run build` compiles `src/` to `dist/`, hashes that closure (RFC §5's
+`H("pap.implementation.v1", JCS({scheme, files, id, version}))`, scheme
+`pap.verifier.release-closure.v1`) and writes the result into
+`src/version.build.ts`. The build runs the derivation twice and stops unless
+hashing the closure reproduces the value compiled into the artifact, so change
+any shipped module, schema or asset and the value changes; rebuild unchanged and
+the artifact is byte-identical. `bun run digest` and `bun run digest:verify` are
+the two steps, runnable on their own. At runtime both entries re-derive the
+closure from the bytes they run from: a source checkout with no built closure
+fails closed instead of printing the zero seed, and a changed shipped byte moves
+the digest the CLI reports rather than leaving the baked value stale. The digest
+is excluded from
 cross-implementation comparison (RFC §13.6), which is why nothing in the corpus
 pins its value — but a trust policy may pin it (Appendix B), and then it names
 exactly one build.
@@ -85,8 +91,9 @@ bun run release:artifacts   # -> release/: the tarball, SHA256SUMS, RELEASE-NOTE
 ```
 
 Reproducibility is checked, not asserted: `bun run h2` builds the verifier twice
-in fresh trees under pinned inputs and compares every emitted byte, reporting
-`REPRODUCIBLE_BYTE_IDENTICAL` or failing. It runs in CI.
+in fresh trees under pinned inputs, compares every emitted module, the packed
+tarball bytes and the `implementationDigest` derived from the released closure,
+reporting `REPRODUCIBLE_BYTE_IDENTICAL` or failing. It runs in CI.
 
 `release/` holds two artifacts, each with a SHA-256 checksum, plus notes stating
 what the release does and does not establish:

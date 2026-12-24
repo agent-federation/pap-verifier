@@ -12,7 +12,7 @@
  * The labels are the ones that document defines:
  *
  *   REPRODUCIBLE_BYTE_IDENTICAL  same inputDigest, same artifact SHA-256, same
- *                                diagnostic snapshot, same pins
+ *                                released-closure implementationDigest, same pins
  *   REPRODUCIBLE_NORMALIZED      only a pre-declared, non-semantic difference
  *   NOT_REPRODUCIBLE             any other difference — never softened
  *   INCONCLUSIVE                 a pin is missing or an input is not pinned
@@ -76,7 +76,7 @@ export interface RunResult {
   buildExitCode: number;
   /** SHA-256 of every file under `dist/`, keyed by POSIX relative path. */
   dist: Record<string, string>;
-  /** SHA-256 of the implementation digest the artifact carries. */
+  /** Implementation digest derived from the released closure and carried by the artifact. */
   implementationDigest: string;
   /** The tarball the release would ship, if `npm pack` was run. */
   tarballSha256?: string;

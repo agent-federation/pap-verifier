@@ -1,27 +1,32 @@
 #!/usr/bin/env bun
 /**
- * The two build steps that bind `implementationDigest` to the shipped bytes
+ * The two build steps that bind `implementationDigest` to the released bytes
  * (ODR-PAP-010 §3 item 3; ODR-PAP-007 §5.3).
  *
- * `bake` hashes the `dist/` that `tsc` just emitted and writes the result into
- * `src/version.build.ts`, the module `src/version.ts` takes its constant from.
+ * The hashed closure is the exact set of files the package ships: `package.json`,
+ * `README.md`, `LICENSE`, `schemas/**`, and `dist/**` except the generated
+ * `dist/version.build.js` that carries the digest (`src/release-closure.ts`).
  *
- * `verify` (script `digest:verify`) hashes the artifact a second time, writes the
- * module out again and compares. The emitted copy is what the artifact runs: it
- * was compiled from the previous pass's value, so it says whether this pass
- * reproduced the previous one. Equality of the emitted file and the freshly
- * rendered one is the statement "the artifact carries the digest of its own
- * bytes", which is what a release publishes.
+ * `bake` hashes that closure and writes the result into `src/version.build.ts`,
+ * the module `src/version.ts` takes its baked constant from.
+ *
+ * `verify` (script `digest:verify`) hashes the closure a second time and compares
+ * the emitted generated module against what that digest implies. The emitted
+ * copy is what the artifact runs: it was compiled from the previous pass's value,
+ * so it says whether this pass reproduced the previous one. Equality is the
+ * statement "the artifact carries the digest of its own released bytes", which
+ * is what a release publishes.
  */
 
 import { existsSync, readFileSync } from "node:fs";
+import type { ClosureFile } from "../src/build-digest.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   GENERATED_FILE,
   GENERATED_MODULE,
-  closureHashes,
   implementationDigestOf,
+  releaseClosureHashes,
   renderGeneratedModule,
   writeGeneratedModule,
 } from "../src/build-digest.js";
@@ -50,22 +55,18 @@ if (!existsSync(dist)) {
   fail(["pap build: dist/ is missing — run `tsc -p tsconfig.build.json` first"]);
 }
 
-// The module that declares the digest is not hashed into it: it is the one file
-// in the closure whose bytes the digest writes. Everything else under `dist/` is
-// covered, including `version.js`, which imports it.
-const files = closureHashes(dist, [GENERATED_FILE]);
-// An empty closure would make the digest a constant of `id` and `version` —
-// the failure mode this whole mechanism exists to remove. Refuse it here rather
-// than in a test that only sees a healthy artifact.
-if (files.length === 0) {
-  fail(["pap build: dist/ holds no module to hash — refusing to derive a digest from nothing"]);
+let files: ClosureFile[];
+try {
+  files = releaseClosureHashes(repoRoot);
+} catch (error) {
+  fail([`pap build: cannot hash the released closure: ${(error as Error).message}`]);
 }
 const digest = implementationDigestOf(identityFromTypesFile(typesFile), files);
 
 if (mode === "bake") {
   const written = writeGeneratedModule(moduleFile, digest);
   process.stdout.write(
-    `pap build: baked ${digest} over ${files.length} module(s) into ${path.relative(repoRoot, written)}\n`,
+    `pap build: baked ${digest} over ${files.length} released file(s) into ${path.relative(repoRoot, written)}\n`,
   );
 } else {
   if (!existsSync(emittedModule)) {
@@ -80,7 +81,7 @@ if (mode === "bake") {
     fail([
       "pap build: the artifact does not carry its own implementation digest",
       `  emitted into dist/:  ${/IMPLEMENTATION_DIGEST =[\s\S]*?;/.exec(emitted)?.[0] ?? "<none>"}`,
-      `  hashing that dist/:  ${digest}`,
+      `  hashing the release: ${digest}`,
       "  the build did not reproduce: a further pass would still report the two",
       "  disagreeing, so shipping this artifact would publish a digest that",
       "  describes different bytes. Rebuild from clean: rm -rf dist && bun run build",
@@ -88,6 +89,6 @@ if (mode === "bake") {
   }
   writeGeneratedModule(moduleFile, digest);
   process.stdout.write(
-    `pap build: dist/ hashes to ${digest}; the artifact carries it (${files.length} module(s))\n`,
+    `pap build: released closure hashes to ${digest}; the artifact carries it (${files.length} file(s))\n`,
   );
 }
