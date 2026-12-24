@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { jcs } from "../src/json.js";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
 
@@ -341,4 +342,97 @@ test("the installed package verifies a package it was not built next to", SLOW, 
   assert.equal(report.verdict, "PASS");
   assert.equal(report.coverage.full, true);
   assert.match(report.identities.packageIdentity, /^sha256:[0-9a-f]{64}$/);
+});
+
+/**
+ * RFC §13.6 excludes verifier-local fields from cross-implementation
+ * comparison: the per-check `checker` (which carries `implementationDigest`),
+ * the report's `checkerIdentity` and `verificationRecordIdentity`, and the
+ * `verifier` block's derived identity. The development CLI runs `src/` with the
+ * zero seed; the release artifact carries the digest of its own bytes, so those
+ * fields differ by design while every other byte of the report still matches.
+ */
+function comparable(document: any): any {
+  const copy = JSON.parse(JSON.stringify(document));
+  for (const record of [
+    ...(copy.checks ?? []),
+    ...(copy.checkRecord === undefined ? [] : [copy.checkRecord]),
+  ]) {
+    delete record.checker;
+  }
+  if (copy.identities !== undefined) {
+    delete copy.identities.checkerIdentity;
+    delete copy.identities.verificationRecordIdentity;
+  }
+  if (copy.verifier !== undefined) {
+    delete copy.verifier.implementationDigest;
+    delete copy.verifier.checkerIdentities;
+  }
+  return copy;
+}
+
+test("the installed package reproduces the in-repo Bun CLI reports for the corpus", SLOW, () => {
+  const artifact = packed();
+  const prefix = install(artifact.tarball);
+
+  // Run from a copy of the corpus under a fresh temp directory: the installed
+  // CLI's environment has no repository on PATH and no checkout in its cwd.
+  const away = tempDir("pack-corpus-");
+  const corpus = path.join(away, "pap-v0.1");
+  cpSync(path.join(root, "fixtures", "pap-v0.1"), corpus, {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
+
+  const bin = path.join(prefix, "node_modules", ".bin", "pap");
+  // Bun is invoked by absolute path for the in-repo CLI, while the installed
+  // CLI's PATH holds only Node: the packaged artifact must need nothing else.
+  const bun = process.execPath;
+  const devEntry = path.join(root, "bin", "pap");
+  const env = { PATH: nodeDir(), HOME: away, TMPDIR: away };
+
+  const mismatches: string[] = [];
+  const compare = (label: string, argv: string[], cwd: string): void => {
+    const dev = spawnSync(bun, [devEntry, ...argv], { cwd, encoding: "utf8", env });
+    const pkg = spawnSync(bin, argv, { cwd, encoding: "utf8", env });
+    if (pkg.status !== dev.status) {
+      mismatches.push(`${label}: exit ${pkg.status} != ${dev.status}`);
+      return;
+    }
+    if (pkg.stderr !== dev.stderr) {
+      mismatches.push(`${label}: stderr differs`);
+      return;
+    }
+    if (pkg.stdout === "") {
+      if (dev.stdout !== "") mismatches.push(`${label}: packaged run emitted stdout`);
+      return;
+    }
+    let pkgDocument: any;
+    let devDocument: any;
+    try {
+      pkgDocument = JSON.parse(pkg.stdout);
+      devDocument = JSON.parse(dev.stdout);
+    } catch (error) {
+      mismatches.push(`${label}: non-JSON stdout (${String(error)})`);
+      return;
+    }
+    if (jcs(comparable(pkgDocument)) !== jcs(comparable(devDocument))) {
+      mismatches.push(`${label}: comparable report differs`);
+    }
+  };
+
+  // The Appendix F base package, then every corpus case from the copied corpus.
+  compare(
+    "base",
+    ["verify", ".", "--format", "json", "--now", "2026-11-02T00:00:00Z"],
+    path.join(corpus, "base"),
+  );
+  const suite = JSON.parse(readFileSync(path.join(corpus, "cases.json"), "utf8")) as {
+    cases: { caseId: string; command: string[] }[];
+  };
+  assert.ok(suite.cases.length > 80, `the corpus ran ${suite.cases.length} cases`);
+  for (const entry of suite.cases) {
+    compare(entry.caseId, entry.command, path.join(corpus, entry.caseId));
+  }
+  assert.deepEqual(mismatches, []);
 });

@@ -89,7 +89,8 @@ Run one suite while iterating: `bun test tests/conformance.test.ts`.
   derivation matches RFC §5, and it feeds `checkerIdentity`.
 - `tests/package-install.test.ts` — `npm pack`, install into a fresh prefix, run
   the installed `pap` from outside the checkout under Node: the `files`
-  allowlist, the `bin` target and the `exports` surface, end to end.
+  allowlist, the `bin` target and the `exports` surface, end to end, plus
+  report parity with the in-repo Bun CLI across the corpus and Appendix F `base`.
 - `schemas/` — the normative Appendix C/B/A JSON Schemas for the report,
   inspection, explanation, manifest, claim files and trust policy.
 - `fixtures/pap-v0.1/` — the RFC §12 conformance corpus: `base/` (the Appendix F
