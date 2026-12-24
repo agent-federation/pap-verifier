@@ -311,7 +311,12 @@ It copies the tree twice into fresh temporary directories, runs the full
 two-pass build in each, hashes every emitted module and compares. **No
 normalization is declared**: the build emits deterministic bytes, and declaring
 one after seeing a difference is the failure H2 exists to catch. `bun run h2
---json` prints the evidence record (pins, per-module hashes, differences).
+--json` prints the evidence record (pins, per-module hashes, differences). The
+recorded clean-run evidence — exact commands, environment pins, source commit,
+closure `implementationDigest`, tarball SHA-256 and equality result — is in
+[`docs/h2-evidence.md`](docs/h2-evidence.md), with the verbatim machine-readable
+record in [`docs/h2-evidence.json`](docs/h2-evidence.json); the record schema is
+unchanged.
 
 H2 does **not** show cross-platform or cross-version determinism, and the output
 says so. CI runs it on every pull request, so a build that starts depending on its

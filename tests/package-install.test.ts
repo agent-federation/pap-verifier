@@ -12,6 +12,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { jcs } from "../src/json.js";
+import { releaseClosureDigest } from "../src/release-closure.js";
+import { VERIFIER_ID, VERIFIER_VERSION } from "../src/types.js";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
 
@@ -240,6 +242,14 @@ test("the installed package runs `pap` without the checkout, without Bun", SLOW,
     /sha256:0{64}/,
     "the installed artifact must carry its own digest, not the zero seed",
   );
+  // The installed CLI derives the digest from the released closure it actually
+  // runs from, so the tarball in the prefix must report the digest of its own bytes.
+  const installedRoot = path.join(prefix, "node_modules", "@agent-federation", "pap-verifier");
+  const expectedDigest = releaseClosureDigest(
+    { id: VERIFIER_ID, version: VERIFIER_VERSION },
+    installedRoot,
+  );
+  assert.equal(lines[3], `implementationDigest: ${expectedDigest}`);
   assert.equal(version.stderr, "");
 });
 

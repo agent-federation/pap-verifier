@@ -253,6 +253,49 @@ test("the pins this repository reports are complete", () => {
   assert.match(pins.lockfileSha256, /^[0-9a-f]{64}$/);
 });
 
+test("the recorded H2 evidence fixture keeps the stable record shape and equality", () => {
+  // The fixture is a verbatim record from `bun run h2 --json` on a clean tree
+  // at a recorded commit. No field is added or removed; the comparison policy
+  // and the evidence record stay the schema consumers already read.
+  const evidence = JSON.parse(
+    readFileSync(path.join(root, "docs", "h2-evidence.json"), "utf8"),
+  ) as {
+    hypothesis: string;
+    label: H2Label;
+    pins: Pins;
+    runs: RunResult[];
+    differences: string[];
+    normalization: null;
+    generatedAt: string;
+    scratch: string;
+  };
+  assert.deepEqual(Object.keys(evidence), [
+    "hypothesis",
+    "label",
+    "pins",
+    "runs",
+    "differences",
+    "normalization",
+    "generatedAt",
+    "scratch",
+  ]);
+  assert.equal(evidence.hypothesis, "H2 same-environment reproducibility");
+  assert.equal(evidence.label, "REPRODUCIBLE_BYTE_IDENTICAL");
+  assert.equal(evidence.normalization, null, "no normalization may be declared");
+  assert.deepEqual(evidence.differences, []);
+  assert.equal(evidence.pins.sourceRepositoryClean, true);
+  assert.deepEqual(evidence.pins.unpinned, []);
+  assert.match(evidence.pins.commit, /^[0-9a-f]{40}$/);
+  assert.equal(evidence.runs.length, 2);
+  const [first, second] = evidence.runs;
+  assert.ok(first !== undefined && second !== undefined);
+  assert.deepEqual(first.dist, second.dist);
+  assert.equal(first.implementationDigest, second.implementationDigest);
+  assert.match(first.implementationDigest, /^sha256:[0-9a-f]{64}$/);
+  assert.equal(first.tarballSha256, second.tarballSha256);
+  assert.match(first.tarballSha256 ?? "", /^[0-9a-f]{64}$/);
+});
+
 test("the end-to-end run reports REPRODUCIBLE_BYTE_IDENTICAL for this tree", {
   timeout: 600_000,
 }, () => {
