@@ -354,17 +354,20 @@ test("the installed package verifies a package it was not built next to", SLOW, 
  */
 function comparable(document: any): any {
   const copy = JSON.parse(JSON.stringify(document));
+  if (copy === null || typeof copy !== "object") return copy;
   for (const record of [
     ...(copy.checks ?? []),
-    ...(copy.checkRecord === undefined ? [] : [copy.checkRecord]),
+    ...(copy.checkRecord === undefined || copy.checkRecord === null ? [] : [copy.checkRecord]),
   ]) {
-    delete record.checker;
+    if (record !== null && typeof record === "object") {
+      delete record.checker;
+    }
   }
-  if (copy.identities !== undefined) {
+  if (copy.identities !== undefined && copy.identities !== null) {
     delete copy.identities.checkerIdentity;
     delete copy.identities.verificationRecordIdentity;
   }
-  if (copy.verifier !== undefined) {
+  if (copy.verifier !== undefined && copy.verifier !== null) {
     delete copy.verifier.implementationDigest;
     delete copy.verifier.checkerIdentities;
   }
@@ -395,6 +398,12 @@ test("the installed package reproduces the in-repo Bun CLI reports for the corpu
   const compare = (label: string, argv: string[], cwd: string): void => {
     const dev = spawnSync(bun, [devEntry, ...argv], { cwd, encoding: "utf8", env });
     const pkg = spawnSync(bin, argv, { cwd, encoding: "utf8", env });
+    if (pkg.error !== undefined || dev.error !== undefined) {
+      mismatches.push(
+        `${label}: spawn error (pkg: ${pkg.error?.message}, dev: ${dev.error?.message})`,
+      );
+      return;
+    }
     if (pkg.status !== dev.status) {
       mismatches.push(`${label}: exit ${pkg.status} != ${dev.status}`);
       return;
@@ -403,8 +412,10 @@ test("the installed package reproduces the in-repo Bun CLI reports for the corpu
       mismatches.push(`${label}: stderr differs`);
       return;
     }
-    if (pkg.stdout === "") {
-      if (dev.stdout !== "") mismatches.push(`${label}: packaged run emitted stdout`);
+    if (pkg.stdout === "" || dev.stdout === "") {
+      if (pkg.stdout !== dev.stdout) {
+        mismatches.push(`${label}: stdout mismatch (one is empty, the other is not)`);
+      }
       return;
     }
     let pkgDocument: any;
