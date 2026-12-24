@@ -11,7 +11,7 @@ import { cleanupTempDirs, tempDir } from "./temp.js";
 after(cleanupTempDirs);
 
 /**
- * H2 same-environment reproducibility (issue #2 item 4).
+ * H2 same-environment reproducibility (issue #2 item 5).
  *
  * H2 asks whether a *second fresh environment*, under the same pins, produces
  * the same bytes (contract-builder `core-000-self-build-poc.md`). It does not
@@ -42,12 +42,14 @@ const run = (
   dist: Record<string, string>,
   digest = "sha256:" + "1".repeat(64),
   tarballSha256: string | undefined = TARBALL,
+  tarballDigest = digest,
 ): RunResult => ({
   environment,
   buildExitCode: 0,
   dist,
   implementationDigest: digest,
   tarballSha256,
+  tarballImplementationDigest: tarballDigest,
 });
 
 function label(first: RunResult, second: RunResult, pins = PINNED): H2Label {
@@ -78,6 +80,49 @@ test("a module present in only one run is NOT_REPRODUCIBLE", () => {
     label(run("run-a", { "cli.js": "aa", "gone.js": "dd" }), run("run-b", { "cli.js": "aa" })),
     "NOT_REPRODUCIBLE",
   );
+});
+
+test("the installed tarball digest must agree with the build digest within a run", () => {
+  const files = { "cli.js": "aa" };
+  const verdict = compare(
+    run("run-a", files, "sha256:" + "1".repeat(64), TARBALL, "sha256:" + "2".repeat(64)),
+    run("run-b", files, "sha256:" + "1".repeat(64)),
+    PINNED,
+  );
+  assert.equal(verdict.label, "NOT_REPRODUCIBLE");
+  assert.match(verdict.differences.join(), /installed tarball implementationDigest/);
+});
+
+test("different installed tarball implementationDigest is NOT_REPRODUCIBLE even with matching builds", () => {
+  const files = { "cli.js": "aa" };
+  const digest = "sha256:" + "1".repeat(64);
+  const secondDigest = "sha256:" + "2".repeat(64);
+  assert.equal(
+    compare(
+      run("run-a", files, digest, TARBALL, secondDigest),
+      run("run-b", files, digest, TARBALL, secondDigest),
+      PINNED,
+    ).label,
+    "REPRODUCIBLE_BYTE_IDENTICAL",
+  );
+  const verdict = compare(
+    run("run-a", files, digest, TARBALL, secondDigest),
+    run("run-b", files, digest, TARBALL, "sha256:" + "3".repeat(64)),
+    PINNED,
+  );
+  assert.equal(verdict.label, "NOT_REPRODUCIBLE");
+  assert.match(verdict.differences.join(), /tarball implementationDigest/);
+});
+
+test("a tarball with no installed implementationDigest is NOT_REPRODUCIBLE", () => {
+  const files = { "cli.js": "aa" };
+  const missing: RunResult = {
+    ...run("run-b", files),
+    tarballImplementationDigest: undefined,
+  };
+  const verdict = compare(run("run-a", files), missing, PINNED);
+  assert.equal(verdict.label, "NOT_REPRODUCIBLE");
+  assert.match(verdict.differences.join(), /installed npm tarball did not report/);
 });
 
 test("different implementationDigest is NOT_REPRODUCIBLE even with identical modules", () => {
@@ -276,6 +321,13 @@ test("the end-to-end run reports REPRODUCIBLE_BYTE_IDENTICAL for this tree", {
   assert.match(record.pins.treeSha256, /^[0-9a-f]{64}$/);
   assert.match(record.runs[0]!.tarballSha256 ?? "", /^[0-9a-f]{64}$/);
   assert.equal(record.runs[0]!.tarballSha256, record.runs[1]!.tarballSha256);
+  assert.match(record.runs[0]!.tarballImplementationDigest ?? "", /^sha256:[0-9a-f]{64}$/);
+  assert.equal(
+    record.runs[0]!.tarballImplementationDigest,
+    record.runs[0]!.implementationDigest,
+    "the installed tarball must report the digest of the build it was packed from",
+  );
+  assert.equal(record.runs[1]!.tarballImplementationDigest, record.runs[1]!.implementationDigest);
   assert.equal(record.normalization, null, "no normalization may be declared after the fact");
   const [first, second] = record.runs;
   assert.ok(Object.keys(first!.dist).length > 20, "the comparison covers the whole artifact");
