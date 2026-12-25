@@ -9,7 +9,7 @@
  * file.
  */
 
-import { constants, type Stats } from "node:fs";
+import { constants, type Dir, type Stats } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -482,10 +482,7 @@ export interface WalkResult {
  * depending on the fixed open ordering.
  */
 export type DirectoryPurpose = "walk" | "signatures";
-export type DirectoryOpener = (
-  absolute: string,
-  purpose: DirectoryPurpose,
-) => Promise<Awaited<ReturnType<typeof opendir>>>;
+export type DirectoryOpener = (absolute: string, purpose: DirectoryPurpose) => Promise<Dir>;
 
 /**
  * The private robustness entry budget formula shared by the undeclared-file
@@ -518,7 +515,7 @@ export async function walkPackageFiles(
     }
     const absolute =
       relativeDir === "" ? root.real : path.join(root.real, ...relativeDir.split("/"));
-    let directory: Awaited<ReturnType<typeof opendir>>;
+    let directory: Dir;
     try {
       directory = await openDirectory(absolute, "walk");
     } catch (readError) {

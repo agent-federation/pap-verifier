@@ -6,6 +6,7 @@
  * are reported separately.
  */
 
+import type { Dir } from "node:fs";
 import { opendir } from "node:fs/promises";
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { compareBytes, utf8 } from "./digest.js";
@@ -415,7 +416,7 @@ async function discoverEnvelopes(
     };
   }
   const names: string[] = [];
-  let directoryHandle: Awaited<ReturnType<typeof opendir>>;
+  let directoryHandle: Dir;
   try {
     directoryHandle = await openDirectory(resolved.absolute, "signatures");
   } catch {
