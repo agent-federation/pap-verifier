@@ -16,14 +16,14 @@ The exact `bun run h2 --json` record is checked in as
 | Label | `REPRODUCIBLE_BYTE_IDENTICAL` |
 | Differences | none (`[]`) |
 | Normalization | none (`null`) |
-| Source commit built | `a95e57ac6f66633224799cc76dd09fd3649b8693` |
+| Source commit built | `d463d3634d19fa994c39017a1544f93bd7316f7a` |
 | Bun | `1.4.2` |
 | Node | `v26.15.1` |
 | OS / arch | `linux` / `x64` |
 | `bun.lock` SHA-256 | `51e34a06c3e0e9a1b7a6a993bc138d1e4e147b0014b28280a2c74de1ee1993d5` |
-| `implementationDigest` (build, both runs) | `sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68` |
-| `implementationDigest` (installed tarball, both runs) | `sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68` |
-| Packed npm tarball SHA-256 (both runs) | `0b03907d64ab011c5ea9c5ad494de3dc41c78a93b6095c87d3f0b4bf1ce099fd` |
+| `implementationDigest` (build, both runs) | `sha256:f77056dc1b79182df13b5ad335ef81aaf45e321716597444c759af4c78efc2b5` |
+| `implementationDigest` (installed tarball, both runs) | `sha256:f77056dc1b79182df13b5ad335ef81aaf45e321716597444c759af4c78efc2b5` |
+| Packed npm tarball SHA-256 (both runs) | `e3e248d1892a74e8c7991ef5bf8d8af938349308d2aff463e8588edd5c0fa4dc` |
 
 The recorded source commit is the commit the clean build ran from. Later commits
 that touch only files outside the released closure (`docs/`, `tests/` and
@@ -67,7 +67,7 @@ From a checkout of the recorded source commit (or a commit with the same
 released closure bytes), with Bun and Node installed:
 
 ```bash
-git checkout a95e57ac6f66633224799cc76dd09fd3649b8693
+git checkout d463d3634d19fa994c39017a1544f93bd7316f7a
 bun install --frozen-lockfile
 
 # Run the two clean builds, pack/install both tarballs, and print the record:
@@ -76,7 +76,7 @@ bun run h2 --json
 # Direct single-build verification of the recorded digest:
 bun run build
 node dist/node-entry.js --version
-# implementationDigest: sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68
+# implementationDigest: sha256:f77056dc1b79182df13b5ad335ef81aaf45e321716597444c759af4c78efc2b5
 ```
 
 The checked-in `docs/h2-evidence.json` includes per-module `dist/` hashes and the
