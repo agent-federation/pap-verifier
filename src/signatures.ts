@@ -552,10 +552,7 @@ function verifyEd25519(
   const L = 7237005577332262213973186563042994240857116359379907606001950938285454250989n;
   if (s >= L) return false;
   try {
-    const raw = Buffer.from(
-      `${publicKeyBase64Url.replace(/-/g, "+").replace(/_/g, "/")}=`,
-      "base64",
-    );
+    const raw = Buffer.from(publicKeyBase64Url, "base64url");
     if (raw.length !== 32) return false;
     const prefix = Buffer.from("302a300506032b6570032100", "hex");
     const key = createPublicKey({ key: Buffer.concat([prefix, raw]), format: "der", type: "spki" });
