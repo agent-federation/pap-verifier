@@ -43,7 +43,7 @@ const TARBALL = "c".repeat(64);
 const run = (
   environment: string,
   dist: Record<string, string>,
-  digest = "sha256:" + "1".repeat(64),
+  digest = `sha256:${"1".repeat(64)}`,
   tarballSha256: string | undefined = TARBALL,
   tarballDigest = digest,
 ): RunResult => ({
@@ -88,8 +88,8 @@ test("a module present in only one run is NOT_REPRODUCIBLE", () => {
 test("the installed tarball digest must agree with the build digest within a run", () => {
   const files = { "cli.js": "aa" };
   const verdict = compare(
-    run("run-a", files, "sha256:" + "1".repeat(64), TARBALL, "sha256:" + "2".repeat(64)),
-    run("run-b", files, "sha256:" + "1".repeat(64)),
+    run("run-a", files, `sha256:${"1".repeat(64)}`, TARBALL, `sha256:${"2".repeat(64)}`),
+    run("run-b", files, `sha256:${"1".repeat(64)}`),
     PINNED,
   );
   assert.equal(verdict.label, "NOT_REPRODUCIBLE");
@@ -98,10 +98,10 @@ test("the installed tarball digest must agree with the build digest within a run
 
 test("a differing installed tarball digest is NOT_REPRODUCIBLE even with identical builds", () => {
   const files = { "cli.js": "aa" };
-  const digest = "sha256:" + "1".repeat(64);
+  const digest = `sha256:${"1".repeat(64)}`;
   const verdict = compare(
     run("run-a", files, digest),
-    run("run-b", files, digest, TARBALL, "sha256:" + "2".repeat(64)),
+    run("run-b", files, digest, TARBALL, `sha256:${"2".repeat(64)}`),
     PINNED,
   );
   assert.equal(verdict.label, "NOT_REPRODUCIBLE");
@@ -124,8 +124,8 @@ test("different implementationDigest is NOT_REPRODUCIBLE even with identical mod
   const files = { "cli.js": "aa" };
   assert.equal(
     label(
-      run("run-a", files, "sha256:" + "1".repeat(64)),
-      run("run-b", files, "sha256:" + "2".repeat(64)),
+      run("run-a", files, `sha256:${"1".repeat(64)}`),
+      run("run-b", files, `sha256:${"2".repeat(64)}`),
     ),
     "NOT_REPRODUCIBLE",
   );
@@ -253,7 +253,9 @@ test("the fingerprint and the build-input copy exclude the same local state", ()
     assert.ok(declared.includes(local), `${local} must be excluded from both`);
   }
   // And no exclusion may be re-listed by hand next to the copy.
-  const copyLoop = /for \(const entry of readdirSync\(repoRoot\)\) \{([\s\S]*?)\n  \}/.exec(source);
+  const copyLoop = /for \(const entry of readdirSync\(repoRoot\)\) \{([\s\S]*?)\n {2}\}/.exec(
+    source,
+  );
   assert.ok(copyLoop, "the build-input copy loop must exist");
   assert.doesNotMatch(
     copyLoop![1]!.replace(/IGNORED_LOCAL_STATE\.has\(entry\)/g, ""),

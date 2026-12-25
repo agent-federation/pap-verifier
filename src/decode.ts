@@ -19,14 +19,7 @@ import { DIMENSION_ORDER } from "./state.js";
 import { parseRfc3339 } from "./time.js";
 import type { Instant } from "./time.js";
 import { DEFAULT_LIMITS, SUPPORTED_PAP_VERSIONS } from "./types.js";
-import type {
-  ClaimKind,
-  JsonObject,
-  JsonValue,
-  DimensionName,
-  LimitName,
-  Limits,
-} from "./types.js";
+import type { ClaimKind, JsonObject, JsonValue, LimitName, Limits } from "./types.js";
 import type {
   CheckSpec,
   Manifest,
@@ -40,10 +33,8 @@ import type { PolicyKey, PolicySigner, TrustPolicy } from "./policy.js";
 import type {
   ClaimIssue,
   ClaimParseResult,
-  ParsedClaim,
   ProducerReportClaim,
   ProvenanceBinding,
-  ProvenanceClaim,
   RelationEvidenceClaim,
   RelationsClaim,
   ReviewsClaim,
@@ -112,7 +103,7 @@ export function isClaimKind(value: unknown): value is keyof Manifest["claims"] {
 // ---------------------------------------------------------------------------
 // Trust policy (Appendix B)
 
-export function decodeTrustPolicy(value: JsonObject, defaults: Limits): TrustPolicy {
+export function decodeTrustPolicy(value: JsonObject): TrustPolicy {
   const allowedTop = [
     "trustPolicyVersion",
     "id",
@@ -459,7 +450,7 @@ function readProfiles(value: unknown): TrustPolicy["profiles"] {
 
 function canonicalBase64UrlDecode(value: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return null;
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/") + "=";
+  const base64 = `${value.replace(/-/g, "+").replace(/_/g, "/")}=`;
   const bytes = canonicalBase64Decode(base64);
   if (bytes === null || bytes.length !== 32) return null;
   return bytes;
@@ -549,7 +540,6 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
   }
 
   const packageValue = value.package;
-  let packageId: string | null = null;
   let pkg: Manifest["package"] | null = null;
   if (!isObject(packageValue)) {
     schema("$.package", "package must be an object");
@@ -563,7 +553,6 @@ export function decodeManifest(value: JsonValue, limits: Limits): ManifestValida
     if (typeof id !== "string" || id.length === 0 || id.length > 512) {
       schema("$.package.id", "package.id must be a non-empty string of at most 512 characters");
     } else {
-      packageId = id;
       pkg = { id };
       if (packageValue.title !== undefined) {
         if (typeof packageValue.title !== "string" || packageValue.title.length > 512) {

@@ -16,7 +16,7 @@ import { readPackageFile, resolvePackageDirectory } from "./paths.js";
 import type { DirectoryOpener, DirectoryResolver, PackageRoot } from "./paths.js";
 import { privateEntryBudget } from "./paths.js";
 import type { TrustPolicy } from "./policy.js";
-import type { Diagnostic, Limits, SignatureEntry } from "./types.js";
+import type { Diagnostic, JsonValue, Limits, SignatureEntry } from "./types.js";
 
 const ENVELOPE_NAME = /^[A-Za-z0-9._-]+\.dsse\.json$/;
 const PAYLOAD_TYPE = "application/vnd.pap.manifest.v0.1+json";
@@ -42,10 +42,6 @@ export interface SignatureEvaluation {
    */
   readNone: boolean;
   diagnostics: Diagnostic[];
-}
-
-interface ParsedEnvelope {
-  signatures: EnvelopeSignature[];
 }
 
 export async function evaluateSignatures(options: {
@@ -167,7 +163,7 @@ export async function evaluateSignatures(options: {
       });
       continue;
     }
-    const parsed = parseEnvelope(relative, read.bytes, options.limits);
+    const parsed = parseEnvelope(read.bytes, options.limits);
     if (!parsed.ok) {
       if (parsed.limit) envelopeLimitHit = true;
       entries.push({
@@ -419,7 +415,7 @@ async function discoverEnvelopes(
     };
   }
   const names: string[] = [];
-  let directoryHandle;
+  let directoryHandle: Awaited<ReturnType<typeof opendir>>;
   try {
     directoryHandle = await openDirectory(resolved.absolute, "signatures");
   } catch {
@@ -483,8 +479,8 @@ type Parsed =
       limit: boolean;
     };
 
-function parseEnvelope(relative: string, bytes: Uint8Array, limits: Limits): Parsed {
-  let value;
+function parseEnvelope(bytes: Uint8Array, limits: Limits): Parsed {
+  let value: JsonValue;
   try {
     value = parseJsonStrict(bytes, {
       nesting: limits.jsonNesting,
@@ -557,7 +553,7 @@ function verifyEd25519(
   if (s >= L) return false;
   try {
     const raw = Buffer.from(
-      publicKeyBase64Url.replace(/-/g, "+").replace(/_/g, "/") + "=",
+      `${publicKeyBase64Url.replace(/-/g, "+").replace(/_/g, "/")}=`,
       "base64",
     );
     if (raw.length !== 32) return false;

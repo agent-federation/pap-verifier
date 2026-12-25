@@ -17,7 +17,7 @@ import {
   validateDeclaredPath,
 } from "../paths.js";
 import type { PackageRoot } from "../paths.js";
-import type { Diagnostic, Limits } from "../types.js";
+import type { Limits } from "../types.js";
 import type { Diag, Payloads } from "./options.js";
 import { validateRelationEvidenceClaims } from "./relation-evidence.js";
 
@@ -34,7 +34,6 @@ export async function loadPayloads(
   limits: Limits,
   manifest: Manifest | null,
   structuralFailure: boolean,
-  diagnostics: Diagnostic[],
   diag: Diag,
 ): Promise<Payloads> {
   const result: Payloads = {
@@ -332,7 +331,7 @@ export async function loadPayloads(
   for (const entry of plannedResults.outcomes) outcomeByIndex.set(entry.index, entry.outcome);
   for (const plan of plannedInputs) {
     const outcome = outcomeByIndex.get(plan.index);
-    if (outcome !== undefined && outcome.ok) {
+    if (outcome?.ok) {
       totalBytes += outcome.rawSize - plan.resolved.size;
     } else {
       totalBytes -= plan.resolved.size;

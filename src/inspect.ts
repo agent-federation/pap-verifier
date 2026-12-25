@@ -11,11 +11,10 @@ import type { Manifest } from "./manifest.js";
 import { readPackageFile, resolvePackageRoot, walkPackageFiles } from "./paths.js";
 import { SCAN_INCOMPLETE_CODE, SCAN_INCOMPLETE_MESSAGE } from "./report.js";
 import { loadPayloads } from "./verify.js";
-import type { Payloads } from "./verify.js";
 import { IoFailure, UsageError } from "./verify.js";
 import { CHECKER, checkerIdentity } from "./version.js";
 import { DEFAULT_LIMITS, REPORT_VERSION, VERIFIER_ID, VERIFIER_VERSION } from "./types.js";
-import type { Diagnostic, Limitation } from "./types.js";
+import type { Diagnostic, JsonValue, Limitation } from "./types.js";
 
 export interface InspectionDocument {
   inspectionVersion: "0.1";
@@ -116,7 +115,7 @@ export async function inspectPackage(packagePath: string): Promise<InspectResult
     );
     return { document: document({ inspection: "INVALID" }), exitCode: 1 };
   }
-  let manifestValue;
+  let manifestValue: JsonValue;
   try {
     manifestValue = parseJsonStrict(manifestRead.bytes, {
       nesting: limits.jsonNesting,
@@ -227,7 +226,7 @@ export async function inspectPackage(packagePath: string): Promise<InspectResult
     };
   }
 
-  const payloads = await loadPayloads(root, limits, manifest, false, diagnostics, diag);
+  const payloads = await loadPayloads(root, limits, manifest, false, diag);
   const scan = await reportUndeclared(root, manifest, limits, diag);
   const declared: InspectionDocument["declared"] = [];
   for (const state of payloads.artifacts) {

@@ -54,8 +54,10 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      # Biome check enforces both the lint rules and the formatter; the separate
-      # format:check keeps a readable failure when only formatting is off.
+      # Biome check enforces both the lint rules and the formatter. `bun run lint`
+      # passes --error-on-warnings so the pinned warning count is zero: any new
+      # warning fails CI instead of accumulating under a green exit code. The
+      # separate format:check keeps a readable failure when only formatting is off.
       - name: Lint and format
         run: |
           bun run lint

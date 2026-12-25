@@ -16,7 +16,7 @@ import { readPackageFile, resolvePackageRoot } from "./paths.js";
 import { loadPolicy, PolicyInvalid } from "./policy.js";
 import type { LoadedPolicy } from "./policy.js";
 import { systemClock } from "./time.js";
-import type { Diagnostic, Limits, VerificationReport } from "./types.js";
+import type { Diagnostic, JsonValue, Limits, VerificationReport } from "./types.js";
 import { DEFAULT_LIMITS } from "./types.js";
 import { evaluateChecks, requiredCheckIds } from "./verify/checks.js";
 import { IoFailure, UsageError } from "./verify/errors.js";
@@ -118,7 +118,7 @@ export async function verifyPackage(options: VerifyOptions): Promise<VerifyResul
     return { report, exitCode: 1 };
   }
 
-  let manifestValue;
+  let manifestValue: JsonValue;
   try {
     manifestValue = parseJsonStrict(manifestRead.bytes, {
       nesting: limits.jsonNesting,
@@ -209,7 +209,7 @@ export async function verifyPackage(options: VerifyOptions): Promise<VerifyResul
   const declaredSpecs: CheckSpec[] = manifest?.checkSpecs ?? validation.checkSpecs;
   const policyChecks = loadedPolicy?.policy.requiredChecks ?? [];
 
-  const payloads = await loadPayloads(root, limits, manifest, structuralFailure, diagnostics, diag);
+  const payloads = await loadPayloads(root, limits, manifest, structuralFailure, diag);
   let scanIncomplete = false;
   let nestedManifestFailure = false;
   if (manifest !== null && !structuralFailure) {
