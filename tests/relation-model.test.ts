@@ -13,6 +13,7 @@ function parseRelations(document: unknown): ReturnType<typeof parseClaimFile> {
     encoder.encode(JSON.stringify(document)),
     DEFAULT_LIMITS,
     new Set(),
+    "0.2",
   );
 }
 

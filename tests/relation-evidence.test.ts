@@ -15,6 +15,7 @@ function parseEvidence(bindings: unknown[], limits = DEFAULT_LIMITS) {
     encoder.encode(JSON.stringify({ papClaimsVersion: "0.2", bindings })),
     limits,
     new Set(),
+    "0.2",
   );
 }
 
@@ -24,6 +25,7 @@ function parseReviews(approvals: unknown[], version = "0.2") {
     encoder.encode(JSON.stringify({ papClaimsVersion: version, approvals })),
     DEFAULT_LIMITS,
     new Set(),
+    "0.2",
   );
 }
 
@@ -48,6 +50,7 @@ test("relation evidence is v0.2-only", () => {
     encoder.encode(JSON.stringify({ papClaimsVersion: "0.1", bindings: [] })),
     DEFAULT_LIMITS,
     new Set(),
+    "0.2",
   );
   assert.equal(parsed.ok, false);
   if (!parsed.ok) assert.equal(parsed.failure, "unsupported-version");

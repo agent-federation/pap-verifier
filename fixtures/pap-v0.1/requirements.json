@@ -126,7 +126,8 @@
     ],
     "pap.package.claim-invalid": [
       "F58-undeclared-source",
-      "F87-claim-version-non-string"
+      "F87-claim-version-non-string",
+      "F90-V24c-claim-version-newer"
     ],
     "pap.package.declared-file-missing": [
       "F22-path-traversal",

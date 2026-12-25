@@ -136,6 +136,39 @@ test("V29b: a rejected target-scoped approval does not reject the package review
   assert.equal(codes(report).includes("pap.trust.review-required"), false);
 });
 
+test("V24c: a v0.2 claim in a papVersion 0.1 package is claim-invalid", () => {
+  const dir = tempPackage();
+  setClaim(dir, "relationEvidence", "relation-evidence.json", {
+    papClaimsVersion: "0.2",
+    bindings: [],
+  });
+  const report = verify(dir);
+  assert.equal(report.verdict, "FAIL");
+  assert.equal(report.dimensions.integrity.package, "FAIL");
+  assert.ok(codes(report).includes("pap.package.claim-invalid"));
+});
+
+test("V24d: a v0.1 package-level approval in a papVersion 0.2 package stays valid", () => {
+  const dir = tempPackage();
+  setVersion(dir, "0.2");
+  setClaim(dir, "reviews", "reviews.json", {
+    papClaimsVersion: "0.1",
+    approvals: [
+      {
+        id: "approval-1",
+        reviewer: { identity: "alice" },
+        decision: "approved",
+        decidedAt: NOW,
+        scope: { artifacts: ["artifact:acme-supplier"] },
+      },
+    ],
+  });
+  const report = verify(dir, writePolicy(reviewPolicy()));
+  assert.equal(report.verdict, "PASS");
+  assert.equal(report.dimensions.humanReview.status, "PASS");
+  assert.equal(codes(report).includes("pap.package.claim-invalid"), false);
+});
+
 test("a v0.1 package-level approval keeps its human-review behaviour", () => {
   const dir = tempPackage();
   setClaim(dir, "reviews", "reviews.json", {
@@ -161,6 +194,7 @@ test("V21: no approval and an explicit unreviewed record stay distinguishable", 
       encoder.encode(JSON.stringify({ papClaimsVersion: "0.2", approvals })),
       DEFAULT_LIMITS,
       new Set(),
+      "0.2",
     );
 
   const without = parse([]);
