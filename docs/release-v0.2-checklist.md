@@ -1,36 +1,48 @@
 # v0.2 release checklist
 
-Status: **design and preparation only.** v0.1.0 is published; the v0.2
-implementation and `schemas/v0.2` are merged on `main`, but no v0.2 release has
-been cut. This checklist is the maintainer's path from the merged code to a
-published artifact. It is not a release authorization by itself.
+Status: **candidate prepared; not published.** v0.1.0 is published; the v0.2
+implementation and `schemas/v0.2` are on `main`, and the `0.2.0` release
+candidate has been prepared and verified. It has not been tagged, published to
+npm or opened as a GitHub Release; those remain maintainer actions below.
 
 ## Current evidence
 
 - `main` contains the v0.2 implementation merge `4cd1d8d` (2026-12-15) and
-  `schemas/v0.2`.
-- npm has `@agent-federation/pap-verifier@0.1.0`; its dist-tag is `latest`.
-  There is no `0.2.0` version.
-- Git has the tag `pap-v0.1.0` only, and the GitHub Release `pap-v0.1.0` is
-  published with the tarball, `SHA256SUMS`, release notes and conformance
-  inputs.
-- `package.json` is still `version: 0.1.0`; the v0.1 release notes are the
-  published, checksummed evidence.
-- The CI workflow checks the build, package smoke, H2 reproducibility and the
-  suite. It has no publish or release step.
+  `schemas/v0.2`; ODR-PAP-011 (contract-builder `88a91f43`) ratified the v0.2
+  delta and compatibility statement on 2026-12-25.
+- The release-preparation PR sets `package.json` and `VERIFIER_VERSION` to
+  `0.2.0`, prints `papVersion support: 0.1, 0.2` with
+  `reportVersion support: 0.1` unchanged, updates README/description/schema
+  title/release notes, and keeps the v0.1 schemas unchanged.
+- The candidate released closure is measured by H2 on Bun `1.4.2`: label
+  `REPRODUCIBLE_BYTE_IDENTICAL`, recorded source commit
+  `520bc3357c9fdd580288a201f749e0c7ddf81b45`, `implementationDigest`
+  `sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d`,
+  packed tarball SHA-256
+  `8e2caa80a7e2d8b2c6102bc3e718662e499bdbcfb9d2dccb9d20942e6649b24d`.
+  See [`h2-evidence.json`](./h2-evidence.json) and
+  [`h2-reproducibility.md`](./h2-reproducibility.md).
+- npm still has `@agent-federation/pap-verifier@0.1.0` as `latest`; there is no
+  `0.2.0` version. Git has the tag `pap-v0.1.0` and the `pap-v0.1.0` GitHub
+  Release only; there is no `pap-v0.2.0` tag or Release.
+- `.github/workflows/ci.yml` checks the build, package smoke, H2 reproducibility
+  and the suite; it has no publish or release step.
 
 ## Release preparation PR
 
-- [ ] Confirm the v0.2 scope and compatibility statement with the RFC/ODR owner;
-  do not describe v0.2 as released before the npm/GitHub release exists.
-- [ ] Bump `package.json` to `0.2.0` and update its description to PAP v0.2.
+- [x] Confirm the v0.2 scope and compatibility statement with the RFC/ODR owner
+  (ODR-PAP-011); do not describe v0.2 as released before the npm/GitHub release
+  exists.
+- [x] Bump `package.json` to `0.2.0` and update its description to PAP v0.2.
   Keep the CLI, exit-code and report-schema contracts unchanged unless their own
   decision record says otherwise.
-- [ ] Update `README.md`: v0.2 behavior, supported schemas, compatibility and the
+- [x] Update `README.md`: v0.2 behavior, supported schemas, compatibility and the
   exact release status.
-- [ ] Decide and record the v0.2 release notes: what changed, what remains
-  deferred, and what a `PASS` does **not** prove.
-- [ ] Run the full local gate:
+- [x] Decide and record the v0.2 release notes: what changed, what remains
+  deferred, and what a `PASS` does **not** prove. The notes template carries the
+  H2 label, measured commit and pinned Bun version; `0.1.0` is not retroactively
+  covered.
+- [x] Run the full local gate on the final head:
 
   ```bash
   bun install --frozen-lockfile
@@ -41,7 +53,7 @@ published artifact. It is not a release authorization by itself.
   bun run test
   ```
 
-- [ ] Build the release evidence from the candidate commit:
+- [x] Build the release evidence from the candidate commit:
 
   ```bash
   bun run release:artifacts
@@ -49,18 +61,26 @@ published artifact. It is not a release authorization by itself.
   # pap-v0.2.0-conformance-inputs.tar.gz, its checksum, the manifest and notes
   ```
 
-- [ ] Verify the evidence before any publication:
+- [x] Verify the evidence before any publication:
 
   ```bash
   ./scripts/release-verify release/agent-federation-pap-verifier-0.2.0.tgz release/SHA256SUMS
   sha256sum -c release/SHA256SUMS
   ```
 
-- [ ] Install the packed tarball into a fresh prefix and run the CLI under Node
+- [x] Install the packed tarball into a fresh prefix and run the CLI under Node
   from outside the checkout; confirm `pap --version` reports `0.2.0` and the
   `implementationDigest` in the release notes.
-- [ ] Confirm no file under `dist/`, `src/version.build.ts` or the review
+- [x] Confirm no file under `dist/`, `src/version.build.ts` or the review
   fixtures was hand-edited.
+
+### Open item recorded for the maintainer
+
+- [#5](https://github.com/agent-federation/pap-verifier/issues/5) (Biome lint
+  warning debt) remains open: `bun run lint` exits 0 with 23 warnings and 13
+  infos. This release-preparation PR does not change verifier behavior to clear
+  them; accepting the deferral or requiring cleanup before the tag is a
+  maintainer decision.
 
 ## Maintainer publication (explicit approval required)
 

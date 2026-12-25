@@ -53,11 +53,11 @@ Code Owner review, because the only Code Owner is the human maintainer.
 
 ## Releases
 
-No release has been published. The first public release is a **maintainer
-action** (ODR-PAP-010 §3, §5): the maintainer runs `npm publish`, creates the
-`pap-vX.Y.Z` tag and the GitHub Release, and publishes the checksum with it. The
-agent prepares and verifies the evidence and never publishes, tags or opens a
-release.
+The `0.1.0` release is published. The `0.2.0` candidate is prepared but not
+published. Every public release is a **maintainer action** (ODR-PAP-010 §3, §5):
+the maintainer runs `npm publish`, creates the `pap-vX.Y.Z` tag and the GitHub
+Release, and publishes the checksum with it. The agent prepares and verifies the
+evidence and never publishes, tags or opens a release.
 
 The release evidence is produced by `bun run release:artifacts`:
 `release/` holds the npm tarball, a `SHA256SUMS` file in `sha256sum -c`
