@@ -12,6 +12,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { jcs } from "../src/json.js";
+import { releaseClosureDigest } from "../src/release-closure.js";
+import { VERIFIER_ID, VERIFIER_VERSION } from "../src/types.js";
 import { root } from "./support.js";
 import { cleanupTempDirs, tempDir } from "./temp.js";
 
@@ -241,6 +243,53 @@ test("the installed package runs `pap` without the checkout, without Bun", SLOW,
     "the installed artifact must carry its own digest, not the zero seed",
   );
   assert.equal(version.stderr, "");
+
+  // The installed CLI derives `implementationDigest` from the closure it is
+  // actually running from, so it must equal the digest of the files in this
+  // installed prefix — not only the build digest the H2 harness recorded.
+  const installedRoot = path.join(prefix, "node_modules", "@agent-federation", "pap-verifier");
+  assert.equal(
+    lines[3],
+    `implementationDigest: ${releaseClosureDigest(
+      { id: VERIFIER_ID, version: VERIFIER_VERSION },
+      installedRoot,
+    )}`,
+  );
+});
+
+test("a byte change in the installed closure makes the prefix digest assertion fail", SLOW, () => {
+  const artifact = packed();
+  const prefix = install(artifact.tarball);
+  const bin = path.join(prefix, "node_modules", ".bin", "pap");
+  const installedRoot = path.join(prefix, "node_modules", "@agent-federation", "pap-verifier");
+  const identity = { id: VERIFIER_ID, version: VERIFIER_VERSION };
+  const away = tempDir("pack-mutation-");
+  const env = { PATH: nodeDir(), HOME: away, TMPDIR: away };
+  const digestLine = (): string => {
+    const result = spawnSync(bin, ["--version"], { cwd: away, encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    return result.stdout.split("\n")[3]!;
+  };
+
+  const expectedDigest = releaseClosureDigest(identity, installedRoot);
+  assert.equal(digestLine(), `implementationDigest: ${expectedDigest}`);
+
+  // Append one byte to a shipped module: it still runs, and the installed
+  // prefix no longer has the digest the assertion above expects.
+  const shippedModule = path.join(installedRoot, "dist", "cli.js");
+  writeFileSync(shippedModule, `${readFileSync(shippedModule, "utf8")} `, "utf8");
+  const changed = digestLine();
+  assert.notEqual(
+    changed,
+    `implementationDigest: ${expectedDigest}`,
+    "a byte change in the installed closure must make the prefix digest assertion fail",
+  );
+  assert.equal(
+    changed,
+    `implementationDigest: ${releaseClosureDigest(identity, installedRoot)}`,
+    "the installed CLI must report the digest of the changed installed closure",
+  );
 });
 
 test("the installed package exposes the schemas and no library surface", SLOW, () => {
