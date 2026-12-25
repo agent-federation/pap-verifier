@@ -312,3 +312,5 @@ human-review approvals, the in-toto adapter, multiple digest algorithms, and
 full text-layout standardization. v0.2 adds no trust, authorization or
 adjudication semantics. The verifier also does not claim semantic truth, legal
 enforceability, signer authority, source authenticity or build reproducibility.
+
+To read, contribute, or join as a participant, follow the [join path](https://github.com/agent-federation/.github/blob/main/docs/federation/join.md).
