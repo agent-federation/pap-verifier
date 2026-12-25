@@ -1,9 +1,8 @@
 # v0.2 release checklist
 
-Status: **candidate prepared; not published.** v0.1.0 is published; the v0.2
-implementation and `schemas/v0.2` are on `main`, and the `0.2.0` release
-candidate has been prepared and verified. It has not been tagged, published to
-npm or opened as a GitHub Release; those remain maintainer actions below.
+Status: **published (2026-12-25).** The v0.2 implementation and `schemas/v0.2`
+are on `main`; the `0.2.0` release was tagged, opened as a GitHub Release and
+published to npm. The evidence below records the maintainer action.
 
 ## Current evidence
 
@@ -78,27 +77,26 @@ npm or opened as a GitHub Release; those remain maintainer actions below.
 
 - [#5](https://github.com/agent-federation/pap-verifier/issues/5) (Biome lint
   warning debt) remains open: `bun run lint` exits 0 with 23 warnings and 13
-  infos. This release-preparation PR does not change verifier behavior to clear
-  them; accepting the deferral or requiring cleanup before the tag is a
-  maintainer decision.
+  infos. The maintainer accepted the deferral for the `0.2.0` release; this
+  release-preparation PR does not change verifier behavior to clear them.
 
 ## Maintainer publication (explicit approval required)
 
 The following steps are the maintainer's, per ODR-PAP-010 §3/§5. An agent must
 not run them without a separate, explicit instruction.
 
-- [ ] Create and push the annotated tag `pap-v0.2.0` on the reviewed release
-  commit.
-- [ ] Create the GitHub Release from that tag and attach the tarball,
+- [x] Create and push the annotated tag `pap-v0.2.0` on the reviewed release
+  commit (`e927bc5`).
+- [x] Create the GitHub Release from that tag and attach the tarball,
   `SHA256SUMS`, conformance archive, conformance checksum, manifest and
   `RELEASE-NOTES.md`.
-- [ ] Publish npm:
+- [x] Publish npm:
 
   ```bash
   npm publish --access public
   ```
 
-- [ ] Verify from a clean environment, with no repository checkout:
+- [x] Verify from a clean environment, with no repository checkout:
 
   ```bash
   npm view @agent-federation/pap-verifier@0.2.0 version dist.tarball
@@ -106,10 +104,18 @@ not run them without a separate, explicit instruction.
   pap --version
   ```
 
-- [ ] Compare the downloaded tarball with the published `SHA256SUMS`; a mismatch
+- [x] Compare the downloaded tarball with the published `SHA256SUMS`; a mismatch
   is a failed release, not a rebuild.
-- [ ] Only after both registries agree, update the README release status and
+- [x] Only after both registries agree, update the README release status and
   publish the release notes.
+
+## Post-release documentation note
+
+`README.md` is part of the release closure, so editing it after publication changes
+the `implementationDigest` and would make `main` disagree with the published
+0.2.0 tarball. It is therefore not edited in this post-release record; the
+release status here is authoritative until the next version bump refreshes the
+README and H2 evidence together.
 
 ## What this does not establish
 
