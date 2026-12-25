@@ -16,10 +16,10 @@ npm or opened as a GitHub Release; those remain maintainer actions below.
   title/release notes, and keeps the v0.1 schemas unchanged.
 - The candidate released closure is measured by H2 on Bun `1.4.2`: label
   `REPRODUCIBLE_BYTE_IDENTICAL`, recorded source commit
-  `520bc3357c9fdd580288a201f749e0c7ddf81b45`, `implementationDigest`
+  `de0efa1552af033d706439c4d18456700aff2147`, `implementationDigest`
   `sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d`,
   packed tarball SHA-256
-  `8e2caa80a7e2d8b2c6102bc3e718662e499bdbcfb9d2dccb9d20942e6649b24d`.
+  `20191b0974c0971f9d7c2e4147f7e22d0ad5622425249b439fb3a5122d969bfe`.
   See [`h2-evidence.json`](./h2-evidence.json) and
   [`h2-reproducibility.md`](./h2-reproducibility.md).
 - npm still has `@agent-federation/pap-verifier@0.1.0` as `latest`; there is no
