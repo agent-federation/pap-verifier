@@ -25,11 +25,11 @@ The exact `bun run h2 --json` record is checked in as
 | `implementationDigest` (installed tarball, both runs) | `sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d` |
 | Packed npm tarball SHA-256 (both runs) | `8e2caa80a7e2d8b2c6102bc3e718662e499bdbcfb9d2dccb9d20942e6649b24d` |
 
-The recorded source commit is the commit the clean build ran from. The commit
-that adds this evidence note is outside the released closure (`docs/` is not in
-`package.json` `files` and not in `RELEASE_CLOSURE_ROOTS`), so the closure bytes
-and `implementationDigest` are identical at the recorded commit and at the final
-evidence commit.
+The recorded source commit is the commit the clean build ran from. Later commits
+that touch only files outside the released closure (`docs/`, `tests/` and
+`scripts/` are not in `package.json` `files` or `RELEASE_CLOSURE_ROOTS`) do not
+change the closure bytes or `implementationDigest`; the evidence note and the
+version-agnostic test update are such commits.
 
 ## What the harness does
 
