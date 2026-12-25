@@ -1,8 +1,8 @@
 # PAP verifier
 
 `pap` verifies **Portable Assurance Package** documents offline and
-independently of whatever produced them. Version `0.2.0` is the release
-candidate for PAP v0.1 and v0.2; `0.1.0` is the version published today (see
+independently of whatever produced them. Version `0.2.0` is the current release
+for PAP v0.1 and v0.2; `0.1.0` remains available for the v0.1-only surface (see
 [Release status](#release-status)).
 The format is specified by
 Portable Assurance Package RFC — §4–§12 plus Appendices A–E — which lives in
@@ -51,26 +51,22 @@ This repository is the physical split authorized by
 The release evidence and offline verification instructions are in the
 [v0.1 release notes](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.1.0).
 
-**v0.2.0 is a release candidate, not published.** The v0.2 implementation and
-`schemas/v0.2` entered `main` on 2026-12-15 (`4cd1d8d`), and ODR-PAP-011 ratified
-the v0.2 delta and the compatibility statement on 2026-12-25. The `0.2.0`
-candidate prepares the release surface without publishing it:
+**v0.2.0 is published.** The v0.2 implementation and `schemas/v0.2` entered
+`main` on 2026-12-15 (`4cd1d8d`), and ODR-PAP-011 ratified the v0.2 delta and
+the compatibility statement on 2026-12-25. On 2026-12-25 the maintainer
+published:
 
-- `package.json` is `version: 0.2.0` and its description names PAP v0.1 and
-  v0.2;
-- `pap --version` prints `papVersion support: 0.1, 0.2`; `reportVersion support: 0.1`
-  is unchanged;
-- `schemas/` keeps the v0.1 schemas unchanged and `schemas/v0.2/` carries the
-  changed v0.2 documents;
-- `bun run release:artifacts` derives the `0.2.0` tarball, conformance archive,
-  manifest and release notes, with the checked-in H2 evidence for this build;
-- there is no `pap-v0.2.0` tag, GitHub Release, npm `0.2.0` version or release
-  job in `.github/workflows/ci.yml`.
+- npm: `@agent-federation/pap-verifier@0.2.0` (the `latest` dist-tag), with the
+  pinned tarball SHA-256 `20191b0974c0971f9d7c2e4147f7e22d0ad5622425249b439fb3a5122d969bfe`;
+- GitHub Release [`pap-v0.2.0`](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.2.0),
+  carrying the tarball, `SHA256SUMS`, `RELEASE-NOTES.md`, the conformance
+  inputs and their checksums;
+- git tag `pap-v0.2.0` (annotated; its peeled commit is `e927bc5`).
 
-The candidate awaits independent review and the maintainer's explicit
-tag/Release/npm publication action; the checklist is
-[`docs/release-v0.2-checklist.md`](docs/release-v0.2-checklist.md). Nothing in
-this repository publishes, tags or opens a release automatically.
+The release evidence and offline verification instructions are in the
+[v0.2 release notes](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.2.0).
+The checklist is [`docs/release-v0.2-checklist.md`](docs/release-v0.2-checklist.md).
+Nothing in this repository publishes, tags or opens a release automatically.
 
 ### PAP v0.2 support
 
