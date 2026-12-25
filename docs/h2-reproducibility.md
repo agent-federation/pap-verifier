@@ -16,20 +16,20 @@ The exact `bun run h2 --json` record is checked in as
 | Label | `REPRODUCIBLE_BYTE_IDENTICAL` |
 | Differences | none (`[]`) |
 | Normalization | none (`null`) |
-| Source commit built | `de0efa1552af033d706439c4d18456700aff2147` |
+| Source commit built | `760523f8af5afb2127b702b105529661d642e812` |
 | Bun | `1.4.2` |
 | Node | `v26.15.1` |
 | OS / arch | `linux` / `x64` |
 | `bun.lock` SHA-256 | `51e34a06c3e0e9a1b7a6a993bc138d1e4e147b0014b28280a2c74de1ee1993d5` |
-| `implementationDigest` (build, both runs) | `sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d` |
-| `implementationDigest` (installed tarball, both runs) | `sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d` |
-| Packed npm tarball SHA-256 (both runs) | `20191b0974c0971f9d7c2e4147f7e22d0ad5622425249b439fb3a5122d969bfe` |
+| `implementationDigest` (build, both runs) | `sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d` |
+| `implementationDigest` (installed tarball, both runs) | `sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d` |
+| Packed npm tarball SHA-256 (both runs) | `5cdb4e04f3b3157cf1316f8d81e3a2db42d0412926d4f0064e35364a660437e4` |
 
 The recorded source commit is the commit the clean build ran from. Later commits
 that touch only files outside the released closure (`docs/`, `tests/` and
 `scripts/` are not in `package.json` `files` or `RELEASE_CLOSURE_ROOTS`) do not
-change the closure bytes or `implementationDigest`; the evidence note and the
-version-agnostic test update are such commits.
+change the closure bytes or `implementationDigest`; the evidence-note commit that records
+this run is such a commit.
 
 ## What the harness does
 
@@ -67,7 +67,7 @@ From a checkout of the recorded source commit (or a commit with the same
 released closure bytes), with Bun and Node installed:
 
 ```bash
-git checkout de0efa1552af033d706439c4d18456700aff2147
+git checkout 760523f8af5afb2127b702b105529661d642e812
 bun install --frozen-lockfile
 
 # Run the two clean builds, pack/install both tarballs, and print the record:
@@ -76,7 +76,7 @@ bun run h2 --json
 # Direct single-build verification of the recorded digest:
 bun run build
 node dist/node-entry.js --version
-# implementationDigest: sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d
+# implementationDigest: sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d
 ```
 
 The checked-in `docs/h2-evidence.json` includes per-module `dist/` hashes and the
