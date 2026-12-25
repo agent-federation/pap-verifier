@@ -6,6 +6,7 @@
  * are reported separately.
  */
 
+import type { Dir } from "node:fs";
 import { opendir } from "node:fs/promises";
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { compareBytes, utf8 } from "./digest.js";
@@ -16,7 +17,7 @@ import { readPackageFile, resolvePackageDirectory } from "./paths.js";
 import type { DirectoryOpener, DirectoryResolver, PackageRoot } from "./paths.js";
 import { privateEntryBudget } from "./paths.js";
 import type { TrustPolicy } from "./policy.js";
-import type { Diagnostic, Limits, SignatureEntry } from "./types.js";
+import type { Diagnostic, JsonValue, Limits, SignatureEntry } from "./types.js";
 
 const ENVELOPE_NAME = /^[A-Za-z0-9._-]+\.dsse\.json$/;
 const PAYLOAD_TYPE = "application/vnd.pap.manifest.v0.1+json";
@@ -42,10 +43,6 @@ export interface SignatureEvaluation {
    */
   readNone: boolean;
   diagnostics: Diagnostic[];
-}
-
-interface ParsedEnvelope {
-  signatures: EnvelopeSignature[];
 }
 
 export async function evaluateSignatures(options: {
@@ -167,7 +164,7 @@ export async function evaluateSignatures(options: {
       });
       continue;
     }
-    const parsed = parseEnvelope(relative, read.bytes, options.limits);
+    const parsed = parseEnvelope(read.bytes, options.limits);
     if (!parsed.ok) {
       if (parsed.limit) envelopeLimitHit = true;
       entries.push({
@@ -419,7 +416,7 @@ async function discoverEnvelopes(
     };
   }
   const names: string[] = [];
-  let directoryHandle;
+  let directoryHandle: Dir;
   try {
     directoryHandle = await openDirectory(resolved.absolute, "signatures");
   } catch {
@@ -483,8 +480,8 @@ type Parsed =
       limit: boolean;
     };
 
-function parseEnvelope(relative: string, bytes: Uint8Array, limits: Limits): Parsed {
-  let value;
+function parseEnvelope(bytes: Uint8Array, limits: Limits): Parsed {
+  let value: JsonValue;
   try {
     value = parseJsonStrict(bytes, {
       nesting: limits.jsonNesting,
@@ -556,10 +553,7 @@ function verifyEd25519(
   const L = 7237005577332262213973186563042994240857116359379907606001950938285454250989n;
   if (s >= L) return false;
   try {
-    const raw = Buffer.from(
-      publicKeyBase64Url.replace(/-/g, "+").replace(/_/g, "/") + "=",
-      "base64",
-    );
+    const raw = Buffer.from(publicKeyBase64Url, "base64url");
     if (raw.length !== 32) return false;
     const prefix = Buffer.from("302a300506032b6570032100", "hex");
     const key = createPublicKey({ key: Buffer.concat([prefix, raw]), format: "der", type: "spki" });

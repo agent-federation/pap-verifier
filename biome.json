@@ -33,9 +33,6 @@
       "preset": "recommended",
       "style": {
         "noNonNullAssertion": "off"
-      },
-      "suspicious": {
-        "noImplicitAnyLet": "warn"
       }
     }
   },

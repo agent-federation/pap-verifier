@@ -280,7 +280,7 @@ export const DEFAULT_LIMITS: Limits = {
 };
 
 export const VERIFIER_ID = "pap.verifier.reference";
-export const VERIFIER_VERSION = "0.2.0";
+export const VERIFIER_VERSION = "0.2.1";
 export const SUPPORTED_PAP_VERSIONS = ["0.1", "0.2"] as const;
 export const REPORT_VERSION = "0.1";
 export const ZERO_DIGEST =

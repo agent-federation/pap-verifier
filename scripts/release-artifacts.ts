@@ -129,8 +129,8 @@ reproducibility for this build's released closure, measured at commit
 ${tarball !== undefined ? `- packed tarball SHA-256: \`${tarball}\`\n` : ""}
 Two fresh trees produced identical bytes and the installed tarball reported the
 same digest. This evidence is for this build only: it does not apply
-retroactively to \`0.1.0\`, and it does not evidence cross-platform or
-cross-version reproducibility.`;
+retroactively to \`0.1.0\` or \`0.2.0\`, and it does not evidence
+cross-platform or cross-version reproducibility.`;
 }
 
 // Only two modes exist. Anything else — a typo, a flag from another tool, the
@@ -371,7 +371,17 @@ Neither step fetches anything: the tarball carries the whole verifier and the
 schemas. Updating it later through the operator's package channel is outside
 this contract (RFC §9.1.4).
 
-## PAP v0.2 support
+${
+  manifest.version === "0.2.1"
+    ? `## Changes in 0.2.1
+
+This patch clears the Biome lint debt from #5 and makes new lint warnings fail
+CI (\`bun run lint\` uses \`--error-on-warnings\`). Verifier behavior, the CLI
+surface, the report schema and verdict semantics are unchanged from \`0.2.0\`.
+
+`
+    : ""
+}## PAP v0.2 support
 
 This release implements the ratified PAP v0.2 additive minor (ODR-PAP-011) and
 supports both PAP v0.1 and PAP v0.2. v0.1 packages, claim documents and

@@ -9,7 +9,7 @@
  * file.
  */
 
-import { constants } from "node:fs";
+import { constants, type Dir, type Stats } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -79,7 +79,7 @@ export async function resolvePackageRoot(
   | { ok: true; root: PackageRoot }
   | { ok: false; failure: "not-found" | "not-directory" | "io"; message: string }
 > {
-  let stats;
+  let stats: Stats;
   try {
     stats = await lstat(supplied);
   } catch (error) {
@@ -153,7 +153,7 @@ async function resolvePackagePath(
   let finalSize = 0;
   for (let index = 0; index < segments.length; index += 1) {
     current = path.join(current, segments[index] as string);
-    let stats;
+    let stats: Stats;
     try {
       stats = await lstat(current);
     } catch (error) {
@@ -438,7 +438,7 @@ export async function hashPackageRange(
     };
   }
   const hasher = createDomainHasher(domain);
-  let handle;
+  let handle: FileHandle;
   try {
     handle = await open(resolved.file.absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch {
@@ -482,10 +482,7 @@ export interface WalkResult {
  * depending on the fixed open ordering.
  */
 export type DirectoryPurpose = "walk" | "signatures";
-export type DirectoryOpener = (
-  absolute: string,
-  purpose: DirectoryPurpose,
-) => Promise<Awaited<ReturnType<typeof opendir>>>;
+export type DirectoryOpener = (absolute: string, purpose: DirectoryPurpose) => Promise<Dir>;
 
 /**
  * The private robustness entry budget formula shared by the undeclared-file
@@ -518,7 +515,7 @@ export async function walkPackageFiles(
     }
     const absolute =
       relativeDir === "" ? root.real : path.join(root.real, ...relativeDir.split("/"));
-    let directory;
+    let directory: Dir;
     try {
       directory = await openDirectory(absolute, "walk");
     } catch (readError) {

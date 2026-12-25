@@ -123,7 +123,7 @@ test("checker recognition: pin match, digest mismatch and unknown pin", () => {
   assert.equal(report.dimensions.trust.checkerRecognition, "PASS");
   assert.equal(report.verdict, "PASS");
 
-  policy.checkers[0].implementationDigest = "sha256:" + "1".repeat(64);
+  policy.checkers[0].implementationDigest = `sha256:${"1".repeat(64)}`;
   result = verify(dir, writePolicy(policy));
   report = JSON.parse(result.stdout);
   assert.equal(report.dimensions.trust.checkerRecognition, "UNTRUSTED");
@@ -149,9 +149,9 @@ test("profile recognition: pin match and pinned closure mismatch", () => {
   assert.equal(report.verdict, "PASS");
 
   const value = manifest(dir);
-  value.profile.closureDigest = "sha256:" + "2".repeat(64);
+  value.profile.closureDigest = `sha256:${"2".repeat(64)}`;
   writeManifest(dir, value);
-  policy.profiles[0].closureDigest = "sha256:" + "3".repeat(64);
+  policy.profiles[0].closureDigest = `sha256:${"3".repeat(64)}`;
   result = verify(dir, writePolicy(policy));
   report = JSON.parse(result.stdout);
   assert.equal(report.dimensions.trust.profileRecognition, "UNTRUSTED");
@@ -252,7 +252,7 @@ test("signature quorum counts distinct signer entries, not key IDs", () => {
     { keyIds: ["key-second"], identity: "signer-two", allowedRoles: ["producer"] },
   ];
   let result = verify(dir, writePolicy(policy));
-  let report = JSON.parse(result.stdout);
+  const report = JSON.parse(result.stdout);
   assert.equal(result.status, 0, result.stdout);
   assert.equal(report.verdict, "PASS");
   assert.equal(report.dimensions.trust.policyDecision, "ACCEPTED");

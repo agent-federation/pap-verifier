@@ -117,7 +117,7 @@ for (const fieldCase of POLICY_CASES) {
       const policy = unsignedPolicy();
       fieldCase.mutate(policy, value);
       assert.throws(
-        () => decodeTrustPolicy(policy, DEFAULT_LIMITS),
+        () => decodeTrustPolicy(policy),
         (error: unknown) => error instanceof PolicyInvalid && fieldCase.message.test(error.message),
       );
     });
@@ -126,10 +126,10 @@ for (const fieldCase of POLICY_CASES) {
 
 test("trust policy: valid fixture decodes and the array-valued mode is rejected", () => {
   const valid = unsignedPolicy();
-  assert.equal(decodeTrustPolicy(valid, DEFAULT_LIMITS).signature.mode, "disabled");
+  assert.equal(decodeTrustPolicy(valid).signature.mode, "disabled");
   const invalid = unsignedPolicy();
   invalid.signature = { mode: ["required"], minimumValidSigners: 1 };
-  assert.throws(() => decodeTrustPolicy(invalid, DEFAULT_LIMITS), /signature\.mode/);
+  assert.throws(() => decodeTrustPolicy(invalid), /signature\.mode/);
 });
 
 interface ManifestCase {

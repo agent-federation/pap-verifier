@@ -13,7 +13,7 @@ import { JsonParseError, jcsBytes, parseJsonStrict } from "./json.js";
 import { parseRfc3339 } from "./time.js";
 import type { Instant } from "./time.js";
 import { DEFAULT_LIMITS } from "./types.js";
-import type { DimensionName, LimitName, Limits } from "./types.js";
+import type { DimensionName, JsonValue, LimitName, Limits } from "./types.js";
 
 export { PolicyInvalid } from "./decode.js";
 export { DIMENSION_ORDER } from "./state.js";
@@ -77,7 +77,7 @@ export async function loadPolicy(
     throw new PolicyInvalid(`cannot read trust policy: ${(error as Error).message}`);
   }
 
-  let value;
+  let value: JsonValue;
   try {
     value = parseJsonStrict(bytes, {
       nesting: defaults.jsonNesting,
@@ -91,7 +91,7 @@ export async function loadPolicy(
   if (!isObject(value)) {
     throw new PolicyInvalid("trust policy must be a JSON object");
   }
-  const policy = decodeTrustPolicy(value, defaults);
+  const policy = decodeTrustPolicy(value);
   const digest = domainHash("pap.trust-policy.v1", jcsBytes(value));
   const issuedAt = parseRfc3339(policy.issuedAt) as Instant;
   const expiresAt = parseRfc3339(policy.expiresAt) as Instant;

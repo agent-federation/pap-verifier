@@ -31,9 +31,22 @@ export function isValidValidity(validity: Validity | undefined): boolean {
 export function overlapsValidity(left: Validity | undefined, right: Validity | undefined): boolean {
   const a = validityInstants(left);
   const b = validityInstants(right);
-  const start =
-    a.from === null ? b.from : b.from === null ? a.from : a.from > b.from ? a.from : b.from;
-  const end = a.to === null ? b.to : b.to === null ? a.to : a.to < b.to ? a.to : b.to;
+  const start = maxInstant(a.from, b.from);
+  const end = minInstant(a.to, b.to);
   if (start !== null && end !== null) return start < end;
   return true;
+}
+
+function maxInstant(a: Instant | null, b: Instant | null): Instant | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  if (a > b) return a;
+  return b;
+}
+
+function minInstant(a: Instant | null, b: Instant | null): Instant | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  if (a < b) return a;
+  return b;
 }

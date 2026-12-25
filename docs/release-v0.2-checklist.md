@@ -21,9 +21,9 @@ published to npm. The evidence below records the maintainer action.
   `20191b0974c0971f9d7c2e4147f7e22d0ad5622425249b439fb3a5122d969bfe`.
   See [`h2-evidence.json`](./h2-evidence.json) and
   [`h2-reproducibility.md`](./h2-reproducibility.md).
-- npm still has `@agent-federation/pap-verifier@0.1.0` as `latest`; there is no
-  `0.2.0` version. Git has the tag `pap-v0.1.0` and the `pap-v0.1.0` GitHub
-  Release only; there is no `pap-v0.2.0` tag or Release.
+- npm has `@agent-federation/pap-verifier@0.2.0`; Git has the annotated tag
+  `pap-v0.2.0` on `e927bc5` and the `pap-v0.2.0` GitHub Release with the tarball,
+  `SHA256SUMS`, conformance inputs and `RELEASE-NOTES.md`.
 - `.github/workflows/ci.yml` checks the build, package smoke, H2 reproducibility
   and the suite; it has no publish or release step.
 
