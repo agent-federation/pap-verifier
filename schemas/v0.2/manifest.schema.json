@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:pap:0.2:manifest",
-  "title": "Portable Assurance Package v0.1 manifest",
+  "title": "Portable Assurance Package v0.2 manifest",
   "type": "object",
   "additionalProperties": false,
   "required": [

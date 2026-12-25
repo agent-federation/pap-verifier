@@ -110,7 +110,7 @@ test("the packaged CLI answers --version from outside the checkout", () => {
   assert.equal(result.status, 0, result.stderr);
   const lines = result.stdout.split("\n");
   assert.match(lines[0]!, /^pap \d+\.\d+\.\d+$/);
-  assert.match(lines[1]!, /^papVersion support: \d+\.\d+$/);
+  assert.match(lines[1]!, /^papVersion support: \d+\.\d+(?:, \d+\.\d+)*$/);
   assert.match(lines[2]!, /^reportVersion support: \d+\.\d+$/);
   assert.match(lines[3]!, /^implementationDigest: sha256:[0-9a-f]{64}$/);
   assert.equal(result.stderr, "");

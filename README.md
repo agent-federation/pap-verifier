@@ -1,14 +1,17 @@
 # PAP verifier
 
 `pap` verifies **Portable Assurance Package** documents offline and
-independently of whatever produced them. The v0.1 verifier is published; the
-v0.2 implementation is merged but not yet released (see [Release status](#release-status)).
+independently of whatever produced them. Version `0.2.0` is the release
+candidate for PAP v0.1 and v0.2; `0.1.0` is the version published today (see
+[Release status](#release-status)).
 The format is specified by
 Portable Assurance Package RFC — §4–§12 plus Appendices A–E — which lives in
 the [contract-builder](https://github.com/agent-federation/contract-builder)
 repository at
 [`docs/architecture/portable-assurance-package-rfc.md`](https://github.com/agent-federation/contract-builder/blob/main/docs/architecture/portable-assurance-package-rfc.md)
-and was accepted in issue #62 there. The implementation is **Tier B**: the Tier A
+and was accepted in issue #62 there. The additive PAP v0.2 delta is ratified by
+[ODR-PAP-011](https://github.com/agent-federation/contract-builder/blob/main/docs/decisions/ODR-PAP-011-pap-v0.2-ratification.md)
+and published as `schemas/v0.2/`. The implementation is **Tier B**: the Tier A
 core plus the optional DSSE/Ed25519 adapter. The in-toto mapping is not
 implemented.
 
@@ -48,21 +51,62 @@ This repository is the physical split authorized by
 The release evidence and offline verification instructions are in the
 [v0.1 release notes](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.1.0).
 
-**v0.2 is merged but not released.** The v0.2 implementation and
-`schemas/v0.2` entered `main` on 2026-12-15 (`4cd1d8d`), but:
+**v0.2.0 is a release candidate, not published.** The v0.2 implementation and
+`schemas/v0.2` entered `main` on 2026-12-15 (`4cd1d8d`), and ODR-PAP-011 ratified
+the v0.2 delta and the compatibility statement on 2026-12-25. The `0.2.0`
+candidate prepares the release surface without publishing it:
 
-- `package.json` is still `version: 0.1.0` and its description still names
-  v0.1;
-- there is no `pap-v0.2.0` tag and no v0.2 npm version;
-- there is no release job in `.github/workflows/ci.yml`; CI proves the build and
-  package shape but does not publish;
-- `bun run release:artifacts` derives the artifact name and tag from
-  `package.json`, so it currently produces v0.1 evidence, not v0.2.
+- `package.json` is `version: 0.2.0` and its description names PAP v0.1 and
+  v0.2;
+- `pap --version` prints `papVersion support: 0.1, 0.2`; `reportVersion support: 0.1`
+  is unchanged;
+- `schemas/` keeps the v0.1 schemas unchanged and `schemas/v0.2/` carries the
+  changed v0.2 documents;
+- `bun run release:artifacts` derives the `0.2.0` tarball, conformance archive,
+  manifest and release notes, with the checked-in H2 evidence for this build;
+- there is no `pap-v0.2.0` tag, GitHub Release, npm `0.2.0` version or release
+  job in `.github/workflows/ci.yml`.
 
-A v0.2 release therefore requires the maintainer's release PR and explicit
-publication action. The checklist is
+The candidate awaits independent review and the maintainer's explicit
+tag/Release/npm publication action; the checklist is
 [`docs/release-v0.2-checklist.md`](docs/release-v0.2-checklist.md). Nothing in
 this repository publishes, tags or opens a release automatically.
+
+### PAP v0.2 support
+
+ODR-PAP-011 makes v0.2 an optional additive minor under RFC §4.9. A v0.2
+verifier supports both PAP v0.1 and PAP v0.2; v0.1 packages, claim documents and
+verification semantics keep their meaning, and the report schema,
+`reportVersion: 0.1`, CLI commands and exit codes are unchanged. A package that
+uses any v0.2 feature must declare `papVersion: "0.2"`; a v0.2 claim document in
+a `papVersion: "0.1"` package is `pap.package.claim-invalid` (V24c), while a
+v0.1 claim inside a `papVersion: "0.2"` package stays valid (V24d). An unknown
+`papClaimsVersion` remains `UNSUPPORTED`.
+
+v0.2 adds:
+
+- `claims.relationEvidence` and `claims/relation-evidence.json`: bindings to an
+  edge identity, a relation type or another evidence record, with target
+  resolution, provenance references and recognition references;
+- edge identity in relations claims: explicit `edgeId`, canonical `rel:`
+  identities with percent-encoded components and sorted qualifiers;
+- target-scoped approvals in reviews claims: `target`, `semanticScope`,
+  `validity`, and `rejected`/`disputed`/`unreviewed` decisions; target-scoped
+  approvals never aggregate into package-level `humanReview`;
+- half-open validity intervals `[from, to)` compared as absolute instants, with
+  no new conflict diagnostic and no winner selection.
+
+`schemas/v0.2/` contains only the four changed documents (`claims-relations`,
+`claims-reviews`, `manifest`, `relation-evidence`); unchanged documents remain
+the v0.1 files in `schemas/`. The layout rationale is in
+[`schemas/v0.2/README.md`](schemas/v0.2/README.md).
+
+v0.2 adds evidence and recognition semantics only: it adds no trust, authority,
+admission or authorization claim, and no trust scoring, adjudication or
+auto-acceptance. A `PASS` is a mechanical verification result over the declared
+checks and policy; it does not establish that a package's claims are true, that
+a signer is authorized, that a source is authentic, that a review is a trust or
+authorization decision, or that the package is legally enforceable.
 
 ## Commands
 
@@ -77,7 +121,7 @@ bun bin/pap verify <PACKAGE> --format text
 
 bun run pap -- inspect <PACKAGE>
 bun run pap -- explain <PACKAGE> --check pap.check.digest-integrity/1
-bun run pap -- --version
+bun run pap -- --version   # pap 0.2.0; papVersion support: 0.1, 0.2; reportVersion support: 0.1
 bun run pap -- --help
 
 # build the Node-compatible release artifact and check it under Node
@@ -112,9 +156,9 @@ npm install --global @agent-federation/pap-verifier@0.1.0
 pap --version
 ```
 
-The v0.2 package is not published. For a local v0.1 release-evidence build, use
-the release-shaped package from the checkout; creating any release remains the
-maintainer's action:
+The `0.2.0` candidate is not published. For a local `0.2.0` release-evidence
+build, use the release-shaped package from the checkout; creating any release
+remains the maintainer's action:
 
 ```bash
 bun run release:artifacts   # -> release/: the tarball, SHA256SUMS, RELEASE-NOTES.md
@@ -123,7 +167,10 @@ bun run release:artifacts   # -> release/: the tarball, SHA256SUMS, RELEASE-NOTE
 Reproducibility is checked, not asserted: `bun run h2` builds the verifier twice
 in fresh trees under pinned inputs, compares every emitted module, the packed
 tarball bytes and the `implementationDigest` derived from the released closure,
-reporting `REPRODUCIBLE_BYTE_IDENTICAL` or failing. It runs in CI.
+reporting `REPRODUCIBLE_BYTE_IDENTICAL` or failing. It runs in CI. The H2
+evidence for the `0.2.0` candidate, measured on Bun `1.4.2`, is recorded in
+[`docs/h2-evidence.json`](docs/h2-evidence.json) and
+[`docs/h2-reproducibility.md`](docs/h2-reproducibility.md).
 
 `release/` holds two artifacts, each with a SHA-256 checksum, plus notes stating
 what the release does and does not establish:
@@ -157,9 +204,11 @@ file that does not match the checksum is not the published artifact: both
 `sha256sum` and `./scripts/release-verify` refuse it. `tests/release.test.ts`
 exercises exactly that loop, including the refusal.
 
-Cross-environment reproducibility is not yet evidenced, so the checksum pins
-*this file* rather than a rebuild of it; a signature is optional in v0.1 and is
-not produced. See [`docs/governance.md`](docs/governance.md) for the process.
+Same-environment H2 reproducibility for the candidate is recorded above;
+cross-environment and cross-version reproducibility are not evidenced, so the
+checksum pins *this file* rather than a rebuild of it. A signature is optional
+in v0.1 and is not produced. See [`docs/governance.md`](docs/governance.md) for
+the process.
 
 The CLI contract is RFC §9: `verify`, `inspect`, `explain`; exit codes
 `0/1/2/3/4` for the verdict and `64/70/74` for usage, internal and I/O failures.
@@ -191,8 +240,9 @@ bun run format              # apply Biome formatting
 ```
 
 CI (`.github/workflows/ci.yml`) runs `bun install --frozen-lockfile`,
-`bun run typecheck`, `bun run lint`, `bun run format:check` and `bun run test`;
-every step must be green before a pull request can land.
+`bun run audit`, `bun run typecheck`, `bun run lint`, `bun run format:check`,
+`bun run build`, `bun run h2`, the package smoke test and `bun run test`; every
+step must be green before a pull request can land.
 
 The conformance harness runs every case in `fixtures/pap-v0.1/cases.json` twice
 with a fixed `--now`, a hostile `TZ`/`LC_ALL`, a producer-free `PATH` with
@@ -252,10 +302,13 @@ Implemented: directory parsing and path/limit safety; Appendix A manifest and
 Appendix D claim validation; I-JSON/JCS; all §5 identities; the three §8 checks
 with records and witnesses; Appendix B policy parsing, freshness, recognition and
 human-review evidence; DSSE/Ed25519; `verify`, `inspect`, `explain`; deterministic
-JSON and text output; Appendix C report schema.
+JSON and text output; Appendix C report schema. The ratified PAP v0.2 delta is
+implemented as well: `relationEvidence` claims, edge identities and qualifiers,
+target-scoped approvals, validity instants, and V24c/V24d claim/package version
+compatibility.
 
-Deferred by the accepted v0.1 contract: archive/OCI transport, Sigstore/SCITT,
-online revocation, signed human-review approvals, the in-toto adapter, multiple
-digest algorithms, and full text-layout standardization. The verifier also does
-not claim semantic truth, legal enforceability, signer authority, source
-authenticity or build reproducibility.
+Deferred: archive/OCI transport, Sigstore/SCITT, online revocation, signed
+human-review approvals, the in-toto adapter, multiple digest algorithms, and
+full text-layout standardization. v0.2 adds no trust, authorization or
+adjudication semantics. The verifier also does not claim semantic truth, legal
+enforceability, signer authority, source authenticity or build reproducibility.
