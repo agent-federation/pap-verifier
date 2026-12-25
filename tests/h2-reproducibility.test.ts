@@ -386,7 +386,7 @@ test("the H2 evidence doc records reproducible commands and schema impact", () =
     runs: RunResult[];
   };
   const doc = readFileSync(path.join(root, "docs", "h2-reproducibility.md"), "utf8");
-  assert.match(doc, /git checkout 42916041efc3292641597c2900822322c77ecff8/);
+  assert.ok(doc.includes(`git checkout ${record.pins.commit}`));
   assert.match(doc, /bun install --frozen-lockfile/);
   assert.match(doc, /bun run h2 --json/);
   assert.match(doc, /bun run build/);
