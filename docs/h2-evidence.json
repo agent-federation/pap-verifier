@@ -2,7 +2,7 @@
   "hypothesis": "H2 same-environment reproducibility",
   "label": "REPRODUCIBLE_BYTE_IDENTICAL",
   "pins": {
-    "commit": "760523f8af5afb2127b702b105529661d642e812",
+    "commit": "a95e57ac6f66633224799cc76dd09fd3649b8693",
     "bun": "1.4.2",
     "node": "v26.15.1",
     "lockfileSha256": "51e34a06c3e0e9a1b7a6a993bc138d1e4e147b0014b28280a2c74de1ee1993d5",
@@ -10,7 +10,7 @@
     "arch": "x64",
     "unpinned": [],
     "sourceRepositoryClean": true,
-    "treeSha256": "f3bccaec8a17d02ca5b94f00ab425204443a0f8918cf5a01c89ae2a71db82aa4"
+    "treeSha256": "6ac343b4896f7cfda81d89f76af7c21383d34dbff346657c46ecd0fc9ad20641"
   },
   "runs": [
     {
@@ -35,9 +35,9 @@
         "claims.js": "2257800703f36c3c707f81f324f900a5c7d3d982d475c6406369ac5a3eee19fb",
         "report.js": "9db8556619380876e34b0394eb3c8f5ac480995452f077343f3dc94b605111a2",
         "entry-guard.js": "ea8e64ce5a80258e125f131f97cd3253b9f3a624be740e66d811f65dc5ea1cb2",
-        "version.build.js": "08922e6d118852dd35f383e0e3f386d6f17d15d4a9b83ebebe61c067b4f025c9",
+        "version.build.js": "448632a9a96fcdbc01fb89169f96832f95715055e53b3897eb2854f7dbcf5aee",
         "verify.js": "bfd3173e9879cbd609af789640a78bea444fe54ba1979324dbf605e83cbed0aa",
-        "types.js": "7cdb3a7b68de9559655cdfcc1f038f2fcf96432a0f0bbc4a1df29c01d534d2bb",
+        "types.js": "5183587391fcb8920052686695d01a23be14f51e2ed8b6ef5fdf45a51a5a1d4c",
         "explain.js": "5431be0e81647c6c99179c41e30541ed4e67e722a4268642c47bf3db3eab1915",
         "inspect.js": "fa28d2bb1322dbb00154095b23a99fab7b6510601de712d26005dc9ccc6b7943",
         "input.js": "192253b1016d22c0246e64826459695c27df5d983ca9cfa97cc84cb9400d1e91",
@@ -51,9 +51,9 @@
         "text.js": "7fe2004e88ec1ca52a2cbb0d2e162e854bfcab289d3be2befba9d8b41ff2c078",
         "paths.js": "ade212d7fc5ac7b88cde96f31cce5b8423cbe4d1afa43141f78897efeb5a0023"
       },
-      "implementationDigest": "sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d",
-      "tarballSha256": "5cdb4e04f3b3157cf1316f8d81e3a2db42d0412926d4f0064e35364a660437e4",
-      "tarballImplementationDigest": "sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d"
+      "implementationDigest": "sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68",
+      "tarballSha256": "0b03907d64ab011c5ea9c5ad494de3dc41c78a93b6095c87d3f0b4bf1ce099fd",
+      "tarballImplementationDigest": "sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68"
     },
     {
       "environment": "run-b",
@@ -77,9 +77,9 @@
         "claims.js": "2257800703f36c3c707f81f324f900a5c7d3d982d475c6406369ac5a3eee19fb",
         "report.js": "9db8556619380876e34b0394eb3c8f5ac480995452f077343f3dc94b605111a2",
         "entry-guard.js": "ea8e64ce5a80258e125f131f97cd3253b9f3a624be740e66d811f65dc5ea1cb2",
-        "version.build.js": "08922e6d118852dd35f383e0e3f386d6f17d15d4a9b83ebebe61c067b4f025c9",
+        "version.build.js": "448632a9a96fcdbc01fb89169f96832f95715055e53b3897eb2854f7dbcf5aee",
         "verify.js": "bfd3173e9879cbd609af789640a78bea444fe54ba1979324dbf605e83cbed0aa",
-        "types.js": "7cdb3a7b68de9559655cdfcc1f038f2fcf96432a0f0bbc4a1df29c01d534d2bb",
+        "types.js": "5183587391fcb8920052686695d01a23be14f51e2ed8b6ef5fdf45a51a5a1d4c",
         "explain.js": "5431be0e81647c6c99179c41e30541ed4e67e722a4268642c47bf3db3eab1915",
         "inspect.js": "fa28d2bb1322dbb00154095b23a99fab7b6510601de712d26005dc9ccc6b7943",
         "input.js": "192253b1016d22c0246e64826459695c27df5d983ca9cfa97cc84cb9400d1e91",
@@ -93,13 +93,13 @@
         "text.js": "7fe2004e88ec1ca52a2cbb0d2e162e854bfcab289d3be2befba9d8b41ff2c078",
         "paths.js": "ade212d7fc5ac7b88cde96f31cce5b8423cbe4d1afa43141f78897efeb5a0023"
       },
-      "implementationDigest": "sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d",
-      "tarballSha256": "5cdb4e04f3b3157cf1316f8d81e3a2db42d0412926d4f0064e35364a660437e4",
-      "tarballImplementationDigest": "sha256:fbf9205711f45933eeafdcacc0a9f777f1e9dc841b3d59408a2670bcc7c04f0d"
+      "implementationDigest": "sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68",
+      "tarballSha256": "0b03907d64ab011c5ea9c5ad494de3dc41c78a93b6095c87d3f0b4bf1ce099fd",
+      "tarballImplementationDigest": "sha256:e9d83a032eaefd50d9368d6cdcc7c1543d92042fa7d55c2bf7f7ad1ff9ce2f68"
     }
   ],
   "differences": [],
   "normalization": null,
-  "generatedAt": "2026-12-25T12:36:18.391Z",
+  "generatedAt": "2026-12-25T12:48:19.740Z",
   "scratch": "a fresh temporary directory, removed after the run"
 }
