@@ -5,6 +5,7 @@
       "**",
       "!**/node_modules",
       "!**/.git",
+      "!**/.agents",
       "!fixtures",
       "!dist",
       "!coverage",
