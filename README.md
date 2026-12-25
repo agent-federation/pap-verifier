@@ -1,8 +1,8 @@
 # PAP verifier
 
 `pap` verifies **Portable Assurance Package** documents offline and
-independently of whatever produced them. Version `0.2.0` is the release
-candidate for PAP v0.1 and v0.2; `0.1.0` is the version published today (see
+independently of whatever produced them. Version `0.2.1` is the release
+candidate for PAP v0.1 and v0.2; `0.2.0` is the latest published version (see
 [Release status](#release-status)).
 The format is specified by
 Portable Assurance Package RFC — §4–§12 plus Appendices A–E — which lives in
@@ -41,8 +41,8 @@ This repository is the physical split authorized by
 
 **v0.1.0 is published.** On 2026-12-03 the maintainer published:
 
-- npm: `@agent-federation/pap-verifier@0.1.0` (the `latest` dist-tag), with the
-  pinned tarball and its registry integrity metadata;
+- npm: `@agent-federation/pap-verifier@0.1.0`, with the pinned tarball and its
+  registry integrity metadata;
 - GitHub Release [`pap-v0.1.0`](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.1.0),
   carrying the tarball, `SHA256SUMS`, `RELEASE-NOTES.md`, the conformance
   inputs and their checksums;
@@ -51,26 +51,45 @@ This repository is the physical split authorized by
 The release evidence and offline verification instructions are in the
 [v0.1 release notes](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.1.0).
 
-**v0.2.0 is a release candidate, not published.** The v0.2 implementation and
-`schemas/v0.2` entered `main` on 2026-12-15 (`4cd1d8d`), and ODR-PAP-011 ratified
-the v0.2 delta and the compatibility statement on 2026-12-25. The `0.2.0`
-candidate prepares the release surface without publishing it:
+**v0.2.0 is published.** The v0.2 implementation and `schemas/v0.2` entered
+`main` on 2026-12-15 (`4cd1d8d`), and ODR-PAP-011 ratified the v0.2 delta and
+the compatibility statement on 2026-12-25. On 2026-12-25 the maintainer
+published:
 
-- `package.json` is `version: 0.2.0` and its description names PAP v0.1 and
+- npm: `@agent-federation/pap-verifier@0.2.0`;
+- GitHub Release [`pap-v0.2.0`](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.2.0),
+  carrying the tarball, `SHA256SUMS`, `RELEASE-NOTES.md`, the conformance
+  inputs and their checksums;
+- git tag `pap-v0.2.0` (annotated; its commit is `e927bc5`);
+- tarball `agent-federation-pap-verifier-0.2.0.tgz` with SHA-256
+  `20191b0974c0971f9d7c2e4147f7e22d0ad5622425249b439fb3a5122d969bfe` and
+  `implementationDigest`
+  `sha256:5b839bf17a0fe008b6caea637476a6e9229a84219389353c40433e3f3ddcb49d`,
+  measured by H2 at `de0efa1552af033d706439c4d18456700aff2147`.
+
+The publication record is
+[`docs/release-v0.2-checklist.md`](docs/release-v0.2-checklist.md).
+
+**v0.2.1 is a release candidate, not published.** It clears the Biome lint
+debt from #5 and makes `bun run lint` fail on new warnings; verifier behavior,
+the CLI surface, the report schema and verdict semantics are unchanged from
+`0.2.0`. The `0.2.1` candidate prepares the next patch release without
+publishing it:
+
+- `package.json` is `version: 0.2.1` and its description names PAP v0.1 and
   v0.2;
 - `pap --version` prints `papVersion support: 0.1, 0.2`; `reportVersion support: 0.1`
   is unchanged;
 - `schemas/` keeps the v0.1 schemas unchanged and `schemas/v0.2/` carries the
   changed v0.2 documents;
-- `bun run release:artifacts` derives the `0.2.0` tarball, conformance archive,
+- `bun run release:artifacts` derives the `0.2.1` tarball, conformance archive,
   manifest and release notes, with the checked-in H2 evidence for this build;
-- there is no `pap-v0.2.0` tag, GitHub Release, npm `0.2.0` version or release
+- there is no `pap-v0.2.1` tag, GitHub Release, npm `0.2.1` version or release
   job in `.github/workflows/ci.yml`.
 
 The candidate awaits independent review and the maintainer's explicit
-tag/Release/npm publication action; the checklist is
-[`docs/release-v0.2-checklist.md`](docs/release-v0.2-checklist.md). Nothing in
-this repository publishes, tags or opens a release automatically.
+tag/Release/npm publication action. Nothing in this repository publishes, tags
+or opens a release automatically.
 
 ### PAP v0.2 support
 
@@ -121,7 +140,7 @@ bun bin/pap verify <PACKAGE> --format text
 
 bun run pap -- inspect <PACKAGE>
 bun run pap -- explain <PACKAGE> --check pap.check.digest-integrity/1
-bun run pap -- --version   # pap 0.2.0; papVersion support: 0.1, 0.2; reportVersion support: 0.1
+bun run pap -- --version   # pap 0.2.1; papVersion support: 0.1, 0.2; reportVersion support: 0.1
 bun run pap -- --help
 
 # build the Node-compatible release artifact and check it under Node
@@ -149,14 +168,15 @@ cross-implementation comparison (RFC §13.6), which is why nothing in the corpus
 pins its value — but a trust policy may pin it (Appendix B), and then it names
 exactly one build.
 
-**Installable form.** The published v0.1 package can be installed directly:
+**Installable form.** The published package can be installed directly (`0.2.0`
+is the current release; `0.1.0` remains available):
 
 ```bash
-npm install --global @agent-federation/pap-verifier@0.1.0
+npm install --global @agent-federation/pap-verifier@0.2.0
 pap --version
 ```
 
-The `0.2.0` candidate is not published. For a local `0.2.0` release-evidence
+The `0.2.1` candidate is not published. For a local `0.2.1` release-evidence
 build, use the release-shaped package from the checkout; creating any release
 remains the maintainer's action:
 
@@ -168,7 +188,7 @@ Reproducibility is checked, not asserted: `bun run h2` builds the verifier twice
 in fresh trees under pinned inputs, compares every emitted module, the packed
 tarball bytes and the `implementationDigest` derived from the released closure,
 reporting `REPRODUCIBLE_BYTE_IDENTICAL` or failing. It runs in CI. The H2
-evidence for the `0.2.0` candidate, measured on Bun `1.4.2`, is recorded in
+evidence for the `0.2.1` candidate, measured on Bun `1.4.2`, is recorded in
 [`docs/h2-evidence.json`](docs/h2-evidence.json) and
 [`docs/h2-reproducibility.md`](docs/h2-reproducibility.md).
 
