@@ -13,7 +13,7 @@ import { explainPackage } from "./explain.js";
 import { renderExplanationText, renderInspectionText, renderVerifyText } from "./text.js";
 import { parseRfc3339 } from "./time.js";
 import { CHECKER } from "./version.js";
-import { VERIFIER_VERSION } from "./types.js";
+import { REPORT_VERSION, SUPPORTED_PAP_VERSIONS, VERIFIER_VERSION } from "./types.js";
 import type { JsonValue } from "./types.js";
 
 const SYNOPSIS = `usage:
@@ -259,8 +259,8 @@ function writeStdout(text: string): void {
 function versionText(): string {
   return [
     `pap ${VERIFIER_VERSION}`,
-    "papVersion support: 0.1",
-    "reportVersion support: 0.1",
+    `papVersion support: ${SUPPORTED_PAP_VERSIONS.join(", ")}`,
+    `reportVersion support: ${REPORT_VERSION}`,
     `implementationDigest: ${CHECKER.implementationDigest}`,
     "",
   ].join("\n");

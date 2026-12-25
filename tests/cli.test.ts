@@ -15,8 +15,8 @@ test("--version prints the pinned version surface", () => {
   assert.equal(result.status, 0);
   assert.equal(result.stderr, "");
   const lines = result.stdout.trimEnd().split("\n");
-  assert.equal(lines[0], "pap 0.1.0");
-  assert.equal(lines[1], "papVersion support: 0.1");
+  assert.equal(lines[0], "pap 0.2.0");
+  assert.equal(lines[1], "papVersion support: 0.1, 0.2");
   assert.equal(lines[2], "reportVersion support: 0.1");
   assert.match(lines[3] as string, /^implementationDigest: sha256:[0-9a-f]{64}$/);
 });

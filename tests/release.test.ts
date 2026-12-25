@@ -113,6 +113,21 @@ test("the release writes a tarball, its checksum and the notes", { timeout: 180_
     "the notes record the implementationDigest the artifact carries",
   );
   assert.notEqual(digest, `sha256:${"0".repeat(64)}`, "and not the seed");
+
+  // Issue #14/#28: the notes state the H2 evidence for the artifact they
+  // describe, name the commit and pinned Bun toolchain it was measured on, and
+  // do not apply that evidence retroactively to the published 0.1.0 release.
+  const h2 = JSON.parse(readFileSync(path.join(root, "docs", "h2-evidence.json"), "utf8")) as {
+    label: string;
+    pins: { commit: string; bun: string };
+  };
+  assert.match(notes, /## Reproducibility evidence/);
+  assert.ok(notes.includes(h2.label), "the notes carry the recorded H2 label");
+  assert.ok(notes.includes(h2.pins.commit), "the notes name the measured commit");
+  assert.ok(notes.includes(h2.pins.bun), "the notes name the pinned Bun version");
+  assert.match(notes, /does not apply\s+retroactively to `0\.1\.0`/);
+  assert.match(notes, /## What a PASS does not prove/);
+  assert.match(notes, /PAP v0\.2 support/);
 });
 
 test("the documented offline check passes on the published file and fails on a modified one", {

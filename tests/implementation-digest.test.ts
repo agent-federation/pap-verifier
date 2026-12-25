@@ -255,12 +255,13 @@ test("identity is read from the syntax tree, so a valid edit to types.ts cannot 
   // text that `tsc` accepts. Read the initializers instead: quoting, spacing,
   // annotations and comments must all be irrelevant, and the values must be
   // the ones `src/types.ts` actually exports.
-  const variants = [
-    'export const VERIFIER_ID: string = "pap.verifier.reference";\nexport const VERIFIER_VERSION : string = "0.1.0";\n',
-    "export const VERIFIER_ID = 'pap.verifier.reference';\nexport const VERIFIER_VERSION='0.1.0';\n",
-    '/* docs */ export const VERIFIER_ID =\n  "pap.verifier.reference"; // trailing\nexport\n  const VERIFIER_VERSION = `0.1.0`;\n',
-  ];
   const identity = identityFromTypesFile(path.join(root, "src", "types.ts"));
+  const version = identity.version;
+  const variants = [
+    `export const VERIFIER_ID: string = "pap.verifier.reference";\nexport const VERIFIER_VERSION : string = "${version}";\n`,
+    `export const VERIFIER_ID = 'pap.verifier.reference';\nexport const VERIFIER_VERSION='${version}';\n`,
+    `/* docs */ export const VERIFIER_ID =\n  "pap.verifier.reference"; // trailing\nexport\n  const VERIFIER_VERSION = \`${version}\`;\n`,
+  ];
   for (const [index, text] of variants.entries()) {
     const file = path.join(tempDir(`types-variant-${index}-`), "types.ts");
     writeFileSync(file, text, "utf8");

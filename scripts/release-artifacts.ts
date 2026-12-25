@@ -31,6 +31,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { REPORT_VERSION, SUPPORTED_PAP_VERSIONS } from "../src/types.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const manifest = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
@@ -39,6 +40,7 @@ const manifest = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "u
   private?: boolean;
   bin?: Record<string, string>;
   engines?: { node?: string };
+  packageManager?: string;
 };
 const outDir = path.join(repoRoot, "release");
 const tag = `pap-v${manifest.version}`;
@@ -50,6 +52,85 @@ function fail(message: string): never {
 
 function sha256(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+interface H2Evidence {
+  label: string;
+  pins: {
+    commit: string;
+    bun: string;
+    node: string;
+    os: string;
+    arch: string;
+  };
+  runs: {
+    implementationDigest: string;
+    tarballSha256?: string;
+  }[];
+}
+
+/**
+ * The release notes carry the H2 label, commit and toolchain for the artifact
+ * they describe. Refuse to write notes that would attribute stale or
+ * inconclusive evidence to these bytes.
+ */
+function readH2Evidence(implementationDigest: string): H2Evidence {
+  const file = path.join(repoRoot, "docs", "h2-evidence.json");
+  if (!existsSync(file)) {
+    fail(
+      "pap release: docs/h2-evidence.json is missing; record `bun run h2 --json` on the candidate commit before building the release evidence",
+    );
+  }
+  const evidence = JSON.parse(readFileSync(file, "utf8")) as H2Evidence;
+  if (evidence.label !== "REPRODUCIBLE_BYTE_IDENTICAL") {
+    fail(
+      `pap release: docs/h2-evidence.json reports ${evidence.label}, not REPRODUCIBLE_BYTE_IDENTICAL`,
+    );
+  }
+  const recorded = evidence.runs[0]?.implementationDigest;
+  if (recorded !== implementationDigest) {
+    fail(
+      [
+        "pap release: docs/h2-evidence.json does not describe this artifact",
+        `  recorded:   ${recorded ?? "<none>"}`,
+        `  artifact:   ${implementationDigest}`,
+        "  refresh the H2 evidence on the candidate commit before building the release",
+      ].join("\n"),
+    );
+  }
+  const declaredBun = manifest.packageManager?.startsWith("bun@")
+    ? manifest.packageManager.slice("bun@".length)
+    : undefined;
+  if (declaredBun !== undefined && evidence.pins.bun !== declaredBun) {
+    fail(
+      `pap release: docs/h2-evidence.json was measured on Bun ${evidence.pins.bun}, but packageManager pins ${manifest.packageManager}`,
+    );
+  }
+  return evidence;
+}
+
+function papVersionList(versions: readonly string[]): string {
+  const labels = versions.map((version) => `v${version}`);
+  if (labels.length <= 1) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+function h2Section(evidence: H2Evidence, implementationDigest: string): string {
+  const tarball = evidence.runs[0]?.tarballSha256;
+  return `## Reproducibility evidence
+
+The checked-in \`docs/h2-evidence.json\` records H2 **same-environment**
+reproducibility for this build's released closure, measured at commit
+\`${evidence.pins.commit}\` on Bun \`${evidence.pins.bun}\` and Node
+\`${evidence.pins.node}\` (\`${evidence.pins.os}-${evidence.pins.arch}\`):
+
+- label: \`${evidence.label}\`
+- \`implementationDigest\`: \`${implementationDigest}\`
+${tarball !== undefined ? `- packed tarball SHA-256: \`${tarball}\`\n` : ""}
+Two fresh trees produced identical bytes and the installed tarball reported the
+same digest. This evidence is for this build only: it does not apply
+retroactively to \`0.1.0\`, and it does not evidence cross-platform or
+cross-version reproducibility.`;
 }
 
 // Only two modes exist. Anything else — a typo, a flag from another tool, the
@@ -206,12 +287,13 @@ const implementationDigest = /^implementationDigest: (sha256:[0-9a-f]{64})$/m.ex
 if (implementationDigest === undefined) {
   fail("pap release: the built artifact did not report an implementationDigest");
 }
+const h2Evidence = readH2Evidence(implementationDigest);
 
 writeFileSync(
   path.join(outDir, "RELEASE-NOTES.md"),
   `# ${tag}
 
-Independent verifier for Portable Assurance Package (PAP) v0.1.
+Independent verifier for Portable Assurance Package (PAP) ${papVersionList(SUPPORTED_PAP_VERSIONS)}.
 
 | Field | Value |
 |---|---|
@@ -219,6 +301,8 @@ Independent verifier for Portable Assurance Package (PAP) v0.1.
 | SHA-256 | \`${digest}\` |
 | Size | ${info.size} bytes packed, ${info.entryCount} files |
 | \`implementationDigest\` | \`${implementationDigest}\` |
+
+This verifier supports PAP ${SUPPORTED_PAP_VERSIONS.map((version) => `\`${version}\``).join(", ")}; the report schema and \`reportVersion\` remain \`${REPORT_VERSION}\`.
 
 Two artifacts are published in this release. The second one is for people who
 implement PAP, not for people who run the verifier:
@@ -287,16 +371,36 @@ Neither step fetches anything: the tarball carries the whole verifier and the
 schemas. Updating it later through the operator's package channel is outside
 this contract (RFC §9.1.4).
 
+## PAP v0.2 support
+
+This release implements the ratified PAP v0.2 additive minor (ODR-PAP-011) and
+supports both PAP v0.1 and PAP v0.2. v0.1 packages, claim documents and
+verification semantics are unchanged; the report schema, \`reportVersion\`
+(\`${REPORT_VERSION}\`), CLI commands and exit codes are unchanged.
+\`pap --version\` prints \`papVersion support: ${SUPPORTED_PAP_VERSIONS.join(", ")}\`
+and \`reportVersion support: ${REPORT_VERSION}\`.
+
+- \`claims.relationEvidence\` and \`claims/relation-evidence.json\`: evidence bindings to an edge identity, a relation type or another evidence record, with target resolution, provenance references and recognition references.
+- Edge identities in \`claims/relations.json\`: explicit \`edgeId\`, canonical \`rel:\` identities over percent-encoded components and sorted qualifiers.
+- Target-scoped approvals in \`claims/reviews.json\`: \`target\`, \`semanticScope\`, \`validity\`, and \`rejected\`/\`disputed\`/\`unreviewed\` decisions; target-scoped approvals never aggregate into package-level \`humanReview\`.
+- Half-open validity intervals \`[from, to)\` compared as absolute instants, with no new conflict diagnostic and no winner selection.
+- V24c/V24d claim/package version compatibility: a v0.2 claim in a \`papVersion: "0.1"\` package is \`pap.package.claim-invalid\`; a v0.1 claim inside a \`papVersion: "0.2"\` package stays valid.
+
+## What remains deferred
+
+- v0.2 adds evidence and recognition semantics only: no trust, authority, admission or authorization claim, and no trust scoring, adjudication or auto-acceptance.
+- The v0.1 deferred items remain: archive/OCI transport, Sigstore/SCITT, online revocation, signed human-review approvals, the in-toto adapter, multiple digest algorithms, and full text-layout standardization.
+
+${h2Section(h2Evidence, implementationDigest)}
+
 ## What this does not claim
 
-- **No signature.** RFC §9.1.1 encourages one and defers key management
-  (RFC §14.1); v0.1's verification mechanism is the published checksum.
-- **Not reproducible across machines.** The build is a fixed point of itself and
-  packs identically from the same tree, but cross-environment reproducibility is
-  not yet evidenced. The checksum pins *this* file.
-- **No correctness claim about packages.** The verifier makes a package's
-  claims inspectable and bounds what was checked; it does not turn claims into
-  truth (RFC §7.4).
+- **No signature.** RFC §9.1.1 encourages one and defers key management (RFC §14.1); the published checksum is the verification mechanism and no signature is produced.
+- **Not reproducible across machines.** H2 same-environment reproducibility is recorded above for this build; cross-platform and cross-version determinism are not evidenced. The checksum pins *this* file.
+
+## What a PASS does not prove
+
+A \`PASS\` is a mechanical verification result over the declared checks and the policy supplied. It does not establish that a package's claims are true, that a signer is authorized, that a source is authentic, that a review is a trust or authorization decision, or that the package is legally enforceable. Valid target-scoped approvals are evidence claims excluded from package-level human review; malformed ones still fail claim validation.
 `,
   "utf8",
 );
