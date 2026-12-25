@@ -1,7 +1,9 @@
-# PAP v0.1 verifier
+# PAP verifier
 
-`pap` verifies **Portable Assurance Package v0.1** documents offline and
-independently of whatever produced them. The format is specified by
+`pap` verifies **Portable Assurance Package** documents offline and
+independently of whatever produced them. The v0.1 verifier is published; the
+v0.2 implementation is merged but not yet released (see [Release status](#release-status)).
+The format is specified by
 Portable Assurance Package RFC — §4–§12 plus Appendices A–E — which lives in
 the [contract-builder](https://github.com/agent-federation/contract-builder)
 repository at
@@ -29,16 +31,38 @@ checkers agree field-by-field on the frozen Phase 2a case set. See
 for the scope and caveats; this implementation remains the reference described
 below.
 
-**Release status.** This repository is the physical split authorized by
+### Release status
+
+This repository is the physical split authorized by
 [ODR-PAP-010](https://github.com/agent-federation/contract-builder/blob/main/docs/decisions/ODR-PAP-010-t3-split-and-release-authorization.md).
-No release has been published yet: there is no published package, no release tag
-and no published checksum. Until the first release lands, `pap` runs from a
-checkout under Bun (`bun run pap`), and RFC §9.1's pinned-artifact and checksum
-requirements are **not** yet met. Building the Node-compatible `dist/` release
-model is
-[issue #2](https://github.com/agent-federation/pap-verifier/issues/2); the npm
-package `@agent-federation/pap-verifier` and the `pap-vX.Y.Z` tags are
-ODR-PAP-010 §2.1/§2.5.
+
+**v0.1.0 is published.** On 2026-12-03 the maintainer published:
+
+- npm: `@agent-federation/pap-verifier@0.1.0` (the `latest` dist-tag), with the
+  pinned tarball and its registry integrity metadata;
+- GitHub Release [`pap-v0.1.0`](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.1.0),
+  carrying the tarball, `SHA256SUMS`, `RELEASE-NOTES.md`, the conformance
+  inputs and their checksums;
+- git tag `pap-v0.1.0` (annotated; its peeled commit is `7ddefb4`).
+
+The release evidence and offline verification instructions are in the
+[v0.1 release notes](https://github.com/agent-federation/pap-verifier/releases/tag/pap-v0.1.0).
+
+**v0.2 is merged but not released.** The v0.2 implementation and
+`schemas/v0.2` entered `main` on 2026-12-15 (`4cd1d8d`), but:
+
+- `package.json` is still `version: 0.1.0` and its description still names
+  v0.1;
+- there is no `pap-v0.2.0` tag and no v0.2 npm version;
+- there is no release job in `.github/workflows/ci.yml`; CI proves the build and
+  package shape but does not publish;
+- `bun run release:artifacts` derives the artifact name and tag from
+  `package.json`, so it currently produces v0.1 evidence, not v0.2.
+
+A v0.2 release therefore requires the maintainer's release PR and explicit
+publication action. The checklist is
+[`docs/release-v0.2-checklist.md`](docs/release-v0.2-checklist.md). Nothing in
+this repository publishes, tags or opens a release automatically.
 
 ## Commands
 
@@ -81,10 +105,16 @@ cross-implementation comparison (RFC §13.6), which is why nothing in the corpus
 pins its value — but a trust policy may pin it (Appendix B), and then it names
 exactly one build.
 
-**Installable form.** The package is release-shaped but **nothing is published
-yet**: there is no npm release and no tagged artifact, and creating one is the
-maintainer's action. What exists is the release evidence, built and checked by
-CI:
+**Installable form.** The published v0.1 package can be installed directly:
+
+```bash
+npm install --global @agent-federation/pap-verifier@0.1.0
+pap --version
+```
+
+The v0.2 package is not published. For a local v0.1 release-evidence build, use
+the release-shaped package from the checkout; creating any release remains the
+maintainer's action:
 
 ```bash
 bun run release:artifacts   # -> release/: the tarball, SHA256SUMS, RELEASE-NOTES.md
