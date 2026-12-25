@@ -255,6 +255,7 @@ for (const claimCase of CLAIM_CASES) {
         Buffer.from(JSON.stringify(claim)),
         DEFAULT_LIMITS,
         new Set(["SRC-ACME-POLICY"]),
+        "0.1",
       );
       assert.equal(decoded.ok, false);
       if (!decoded.ok) assert.equal(decoded.failure, "invalid");
@@ -273,6 +274,7 @@ test("claims: valid fixtures decode", () => {
       Buffer.from(JSON.stringify(value)),
       DEFAULT_LIMITS,
       new Set(["SRC-ACME-POLICY"]),
+      "0.1",
     );
     assert.equal(decoded.ok, true, `${kind} must decode`);
   }

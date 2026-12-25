@@ -3,8 +3,10 @@
  *
  * Claims are untrusted producer data. The strict decoder lives in `decode.ts`;
  * a claim that violates its schema makes package integrity FAIL, while an
- * unknown `papClaimsVersion` is UNSUPPORTED instead. Duplicate relation/binding
- * identifiers are check-level failures, not schema failures (RFC D.1, D.2).
+ * unknown `papClaimsVersion` is UNSUPPORTED instead. A supported claim version
+ * newer than the package's `papVersion` makes package integrity FAIL too.
+ * Duplicate relation/binding identifiers are check-level failures, not schema
+ * failures (RFC D.1, D.2).
  */
 
 import { decodeClaimFile } from "./decode.js";
@@ -122,6 +124,7 @@ export function parseClaimFile(
   bytes: Uint8Array,
   limits: Limits,
   declaredSourceIds: Set<string>,
+  packageVersion: string,
 ): ClaimParseResult {
-  return decodeClaimFile(kind, bytes, limits, declaredSourceIds);
+  return decodeClaimFile(kind, bytes, limits, declaredSourceIds, packageVersion);
 }

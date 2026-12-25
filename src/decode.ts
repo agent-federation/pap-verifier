@@ -1222,6 +1222,7 @@ export function decodeClaimFile(
   bytes: Uint8Array,
   limits: Limits,
   declaredSourceIds: Set<string>,
+  packageVersion: string,
 ): ClaimParseResult {
   let value: JsonValue;
   try {
@@ -1253,6 +1254,18 @@ export function decodeClaimFile(
       message: "claim file papClaimsVersion must be a string",
     };
   }
+  const globallySupported = (SUPPORTED_PAP_VERSIONS as readonly string[]).includes(version);
+  if (
+    globallySupported &&
+    PAP_VERSION.test(packageVersion) &&
+    compareMajorMinor(version, packageVersion) > 0
+  ) {
+    return {
+      ok: false,
+      failure: "invalid",
+      message: `claim papClaimsVersion ${version} is newer than package papVersion ${packageVersion}`,
+    };
+  }
   const v2Kind = kind === "relations" || kind === "reviews" || kind === "relationEvidence";
   const supportedVersion =
     kind === "relationEvidence"
@@ -1277,6 +1290,13 @@ export function decodeClaimFile(
     case "relationEvidence":
       return parseRelationEvidence(value, limits);
   }
+}
+
+/** Compare two canonical PAP major.minor versions numerically. */
+function compareMajorMinor(left: string, right: string): number {
+  const [leftMajor, leftMinor] = left.split(".").map(Number) as [number, number];
+  const [rightMajor, rightMinor] = right.split(".").map(Number) as [number, number];
+  return leftMajor - rightMajor || leftMinor - rightMinor;
 }
 
 function fail(message: string): ClaimParseResult {

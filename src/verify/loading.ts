@@ -514,7 +514,7 @@ export async function loadPayloads(
       result.claimMap[kind] = state;
       continue;
     }
-    const parsed = parseClaimFile(kind, claimBytes, limits, declaredSourceIds);
+    const parsed = parseClaimFile(kind, claimBytes, limits, declaredSourceIds, manifest.papVersion);
     if (!parsed.ok) {
       if (parsed.failure === "limit") {
         result.limitHit = true;

@@ -2440,6 +2440,65 @@
         },
         "diagnosticCodesExact": true
       }
+    },
+    {
+      "caseId": "F90-V24c-claim-version-newer",
+      "command": [
+        "verify",
+        ".",
+        "--trust-policy",
+        "../trust-policy/unsigned-valid.json",
+        "--format",
+        "json",
+        "--now",
+        "2026-11-02T00:00:00Z"
+      ],
+      "expect": {
+        "exitCode": 1,
+        "verdict": "FAIL",
+        "dimensions": {
+          "integrity.package": "FAIL"
+        },
+        "diagnosticCodes": [
+          "pap.package.claim-invalid"
+        ],
+        "limitationCodes": [],
+        "coverageFull": true,
+        "identityRelations": {
+          "packageIdentity": "differs-from-base"
+        },
+        "diagnosticCodesExact": true
+      }
+    },
+    {
+      "caseId": "F91-V24d-claim-version-compatible",
+      "command": [
+        "verify",
+        ".",
+        "--trust-policy",
+        "../trust-policy/review-required.json",
+        "--format",
+        "json",
+        "--now",
+        "2026-11-02T00:00:00Z"
+      ],
+      "expect": {
+        "exitCode": 0,
+        "verdict": "PASS",
+        "dimensions": {
+          "humanReview.status": "PASS"
+        },
+        "diagnosticCodes": [
+          "pap.review.unbound"
+        ],
+        "limitationCodes": [],
+        "coverageFull": true,
+        "identityRelations": {
+          "packageIdentity": "differs-from-base"
+        },
+        "humanReviewBasis": "unbound-claim",
+        "diagnosticCodesExact": true
+      }
     }
   ]
 }
